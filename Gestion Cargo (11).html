@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestion Cargo</title>
+<meta name="claude:search" content="Application de gestion de cargo aérien et maritime, en français. On y enregistre les colis des clients, on les affecte à des expéditions (vols ou conteneurs), on suit leur statut jusqu'à la livraison et on encaisse les paiements. Elle produit la packing list, la facture commerciale, les étiquettes de colis, les reçus de paiement, les bordereaux de réception et de livraison, et les messages qui informent les clients à chaque étape, ainsi que les rappels de paiement. Le reçu d'un paiement peut partir par e-mail et par WhatsApp. Codes promo, cartes de fidélité à points et comptes partenaires avec commissions. Inventaire des colis en stock à imprimer. Tableau de bord, listes filtrables et formulaires. Logiciel de fret, groupage, suivi de colis, freight forwarding.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan : bureau de fret haut en couleur. Barre latérale en dégradé indigo vers bleu océan, tuiles de chiffres en dégradés vifs, étiquettes condensées façon marquage de conteneur, codes de suivi en mono. Orange = aérien, bleu océan = maritime. */
+:root{--bg:#eef2fb;--panel:#fff;--ink:#161a3a;--mute:#5b6285;--line:#dbe1f1;--accent:#3d4fe0;--on-accent:#fff;--hull:#1a1f6e;--air:#e2560b;--mer:#0787a8;--ok:#0f9457;--warn:#b06a00;--crit:#d42a2a;
+--fd:'Barlow Condensed','Arial Narrow',sans-serif;--fb:'IBM Plex Sans',system-ui,sans-serif;--fm:'IBM Plex Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0c1024;--panel:#161b38;--ink:#e8ebfb;--mute:#9aa2c8;--line:#2a3160;--accent:#8794ff;--on-accent:#0a0e2a;--hull:#0a0d26;--air:#ff9552;--mer:#4fd0ea;--ok:#52d696;--warn:#f3b94a;--crit:#ff7b72}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0c1024;--panel:#161b38;--ink:#e8ebfb;--mute:#9aa2c8;--line:#2a3160;--accent:#8794ff;--on-accent:#0a0e2a;--hull:#0a0d26;--air:#ff9552;--mer:#4fd0ea;--ok:#52d696;--warn:#f3b94a;--crit:#ff7b72}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--fb);font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:var(--fd);text-wrap:balance;margin:0;letter-spacing:.01em}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100vh}
+.side{background:var(--hull);color:#dfe9e7;padding:20px 14px;display:flex;flex-direction:column;gap:18px}
+.brand{font:700 26px/1 var(--fd);text-transform:uppercase;letter-spacing:.04em}
+.brand small{display:block;font:500 12px/1.3 var(--fb);letter-spacing:0;text-transform:none;color:#9fb3b6;margin-top:6px;overflow-wrap:anywhere}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{color:#c9d6d5;text-decoration:none;padding:9px 10px;border-radius:6px;font-weight:500;border-left:3px solid transparent;white-space:nowrap}
+.nav a:hover{background:#ffffff12}
+.nav a.on{background:#ffffff1c;color:#fff;border-left-color:#f0934a}
+.sync{margin-top:auto;font-size:12px;color:#9fb3b6}
+.main{padding:22px clamp(16px,3vw,34px) 60px;min-width:0}
+@media (max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{flex-direction:row;align-items:center;padding:10px 16px;gap:12px;position:sticky;top:0;z-index:5}.brand{font-size:20px}.brand small,.sync{display:none}.nav{flex-direction:row;overflow-x:auto;min-width:0}.nav a{border-left:0;border-bottom:3px solid transparent;padding:7px 9px}.nav a.on{border-bottom-color:#f0934a}}
+</style>
+<div class="app">
+  <aside class="side">
+    <div class="brand">Gestion Cargo<small id="brand-sub">Aérien et maritime</small></div>
+    <nav class="nav" id="nav">
+      <a href="#tableau-de-bord">Tableau de bord</a>
+      <a href="#colis">Colis</a>
+      <a href="#inventaire">Inventaire</a>
+      <a href="#expeditions">Expéditions</a>
+      <a href="#clients">Clients</a>
+      <a href="#caisse">Caisse</a>
+      <a href="#factures">Factures</a>
+      <a href="#fidelite">Fidélité et promos</a>
+      <a href="#partenaires">Partenaires</a>
+      <a href="#parametres">Paramètres</a>
+    </nav>
+    <div class="sync" id="sync">Connexion…</div>
+  </aside>
+  <main class="main">
+<style>
+.head{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:16px}
+.head h1{font-size:34px;font-weight:700;text-transform:uppercase;margin-right:auto}
+.btn{border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:6px;cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.danger{color:var(--crit);border-color:var(--crit)}
+.btn.sm{padding:3px 9px;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tools input,.tools select,.fld input,.fld select,.fld textarea{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:7px 9px;min-width:0}
+.tools input{flex:1 1 220px}
+.banner{background:color-mix(in srgb,var(--warn) 14%,var(--panel));border:1px solid var(--warn);border-radius:8px;padding:10px 14px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.banner span{flex:1 1 260px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.tile b{display:block;font:700 34px/1.05 var(--fd);overflow-wrap:anywhere}
+.tile span{color:var(--mute);font-size:13px}
+.tile.alert{border-left:4px solid var(--warn)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.card h2{font-size:20px;text-transform:uppercase;font-weight:600;margin-bottom:10px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th{font:600 13px var(--fd);text-transform:uppercase;letter-spacing:.06em;color:var(--mute);text-align:left;padding:7px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.code{font:500 13px var(--fm);white-space:nowrap}
+.sub{color:var(--mute);font-size:13px}
+.chip{display:inline-block;font:600 12px var(--fd);letter-spacing:.08em;text-transform:uppercase;padding:1px 7px;border-radius:3px;border:1.5px solid;white-space:nowrap}
+.chip.air{color:var(--air)}.chip.mer{color:var(--mer)}
+.pill{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:99px;white-space:nowrap;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c)}
+.s-mute{--c:var(--mute)}.s-info{--c:var(--mer)}.s-warn{--c:var(--warn)}.s-ok{--c:var(--ok)}.s-done{--c:var(--mute);text-decoration:line-through}
+.due{color:var(--crit);font-weight:600}.paid{color:var(--ok)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.empty{color:var(--mute);padding:26px 10px;text-align:center}
+.exps{display:grid;gap:14px}
+.exp{border-left:5px solid var(--mer)}.exp.air{border-left-color:var(--air)}
+.exp-top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.exp-top h3{font-size:24px;font-weight:600}
+.route{font-weight:600}
+.meta{display:flex;flex-wrap:wrap;gap:4px 20px;color:var(--mute);font-size:13.5px;margin:8px 0 12px}
+.meta b{color:var(--ink);font-weight:500}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:12px}
+.step{font-size:12px;color:var(--mute);border-top:4px solid var(--line);padding-top:5px}
+.step.done{border-top-color:var(--accent);color:var(--ink)}
+.step.now{font-weight:600}
+.exp-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.exp-foot .sub{margin-right:auto}
+#modal{position:fixed;inset:0;background:#0009;display:grid;place-items:start center;overflow:auto;padding:4vh 14px;z-index:20}
+#modal[hidden]{display:none}
+.sheet{background:var(--panel);border-radius:10px;padding:20px;width:min(620px,100%);border:1px solid var(--line)}
+.sheet h2{font-size:26px;text-transform:uppercase;margin-bottom:14px}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fld span{font-size:13px;color:var(--mute);font-weight:500}
+.fld.wide{grid-column:1/-1}
+@media (max-width:520px){.fgrid{grid-template-columns:1fr}}
+.hint{font-weight:600;margin:12px 0 0;min-height:1.4em}
+.err{color:var(--crit);margin:6px 0 0;min-height:1.2em}
+.factions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.grow{flex:1}
+.sheet.wide{width:min(900px,100%)}
+.fl{display:grid;grid-template-columns:minmax(0,3fr) minmax(48px,1fr) minmax(48px,1fr) minmax(70px,1.4fr) auto;gap:6px;margin-bottom:6px}
+.fl input{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:7px 8px;min-width:0;width:100%}
+.nav a[hidden]{display:none}
+.urow{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:minmax(180px,1fr) 2fr;gap:10px 18px}
+@media (max-width:640px){.urow{grid-template-columns:1fr}}
+.uname{display:flex;flex-direction:column;gap:6px;min-width:0}
+.uname input{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 8px;min-width:0}
+.uchk{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.uchk label{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.flh{font-size:13px;color:var(--mute);font-weight:600;margin:14px 0 6px}
+.nmsg{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:6px}
+.nmsg textarea{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:8px;width:100%}
+a.btn{text-decoration:none;display:inline-block}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--hull);color:#fff;padding:9px 16px;border-radius:8px;z-index:30;max-width:90vw}
+#toast[hidden]{display:none}
+</style>
+<style>
+body{background:radial-gradient(1100px 480px at 100% -10%,color-mix(in srgb,var(--accent) 14%,transparent),transparent),radial-gradient(700px 380px at 0 110%,color-mix(in srgb,var(--air) 9%,transparent),transparent),var(--bg);background-attachment:fixed}
+.side{background:linear-gradient(175deg,var(--hull),#0a6f96)}
+.nav a{display:flex;align-items:center;gap:9px}
+.nav a::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--d);flex:none}
+.nav a:nth-child(1){--d:#ffd23f}.nav a:nth-child(2){--d:#ff8a3d}.nav a:nth-child(3){--d:#f5e663}.nav a:nth-child(4){--d:#38d6f5}.nav a:nth-child(5){--d:#7ee081}.nav a:nth-child(6){--d:#ff6fa3}.nav a:nth-child(7){--d:#5eead4}.nav a:nth-child(8){--d:#ffb347}.nav a:nth-child(9){--d:#b9f27c}.nav a:nth-child(10){--d:#c7b8ff}
+.nav a.on{border-left-color:var(--d);background:#ffffff2b}
+@media (max-width:760px){.nav a.on{border-bottom-color:var(--d)}}
+.head h1{background:linear-gradient(90deg,var(--accent),var(--mer));-webkit-background-clip:text;background-clip:text;color:transparent}
+.btn{border-radius:10px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--mer));border-color:transparent;box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 35%,transparent)}
+.card,.tile{border-radius:14px;box-shadow:0 2px 12px #1a1f6e17}
+.card h2,.sheet h2{color:var(--accent)}
+.sheet{border-radius:16px}
+.tile{border:0;color:#fff}.tile span{color:#fffffff0}
+.tiles .tile:nth-child(1){background:linear-gradient(135deg,#3d4fe0,#7a3fe0)}
+.tiles .tile:nth-child(2){background:linear-gradient(135deg,#066f8c,#0a9a8a)}
+.tiles .tile:nth-child(3){background:linear-gradient(135deg,#0b7d49,#3f8f12)}
+.tiles .tile:nth-child(4){background:linear-gradient(135deg,#d14a06,#d02a63)}
+.tile.alert{border-left:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 60%,transparent),0 2px 12px #1a1f6e17}
+.card th{background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent);border-bottom-color:color-mix(in srgb,var(--accent) 30%,transparent)}
+.card tbody tr:hover td{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.chip{border:0;padding:2px 10px;border-radius:99px}
+.chip.air{background:var(--air);color:var(--on-accent)}.chip.mer{background:var(--mer);color:var(--on-accent)}
+.pill{border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.exp{background:linear-gradient(90deg,color-mix(in srgb,var(--mer) 10%,var(--panel)),var(--panel) 45%)}
+.exp.air{background:linear-gradient(90deg,color-mix(in srgb,var(--air) 10%,var(--panel)),var(--panel) 45%)}
+.step.done{border-top-color:var(--ok)}.step.now{color:var(--ok)}
+.banner{border-radius:12px}
+</style>
+    <div id="banner"></div>
+    <div id="view"><div class="head"><h1>Tableau de bord</h1></div><p class="empty">Chargement des données…</p></div>
+  </main>
+</div>
+<div id="modal" hidden></div>
+<div id="toast" hidden role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?n:0};
+const p2=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+const fdate=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?m[3]+'/'+m[2]+'/'+m[1]:'—'};
+const days=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return null;const a=new Date(+m[1],m[2]-1,+m[3]),t=new Date();t.setHours(0,0,0,0);return Math.round((a-t)/864e5)};
+const DEVISES=['USD','GNF','CNY','EUR','XOF'];
+const COLLS=['clients','expeditions','colis','paiements','factures','promos','partenaires','versements'];
+const S={clients:[],expeditions:[],colis:[],paiements:[],factures:[],promos:[],partenaires:[],versements:[],membres:[],acces:[],config:{},logo:{}};
+/* Accès par utilisateur : le propriétaire voit tout et coche, pour chaque personne, les rubriques qui la concernent. */
+const SECT=[['tableau-de-bord','Tableau de bord'],['colis','Colis'],['inventaire','Inventaire'],['expeditions','Expéditions'],['clients','Clients'],['caisse','Caisse'],['factures','Factures'],['fidelite','Fidélité et promos'],['partenaires','Partenaires']];
+let USER=null,ME={id:null,isOwner:true},booted=false,accLoaded=false;
+function allowed(k){if(!booted||!db||ME.isOwner)return true;if(k==='parametres')return false;const a=ME.id&&S.acces.find(x=>x.id===ME.id);return!!a&&Array.isArray(a.sections)&&a.sections.includes(k)}
+const cfg=()=>({fidTranche:10,fidValeur:0,fidArgent:100,fidOr:300,entreprise:'',adresse:'',telephone:'',devise:'USD',tarifAir:0,tarifMer:0,...S.config});
+const logoSrc=()=>{const d=S.logo&&S.logo.data;return typeof d==='string'&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(d)?d:''};
+const devise=()=>DEVISES.includes(cfg().devise)?cfg().devise:'USD';
+const money=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:['GNF','XOF'].includes(devise())?0:2}).format(n||0)+' '+devise();
+const qty=(n,u)=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(n||0)+' '+u;
+const byId=(c,id)=>S[c].find(x=>x.id===id);
+const str=v=>String(v??'');
+
+/* ---------- Règles métier ---------- */
+const MODE={air:'Aérien',mer:'Maritime'};
+const mode=x=>x.mode==='air'?'air':'mer';
+const base=c=>mode(c)==='air'?num(c.poids):num(c.volume);          // aérien au kg, maritime au m³
+const brut=c=>base(c)*num(c.tarif)+num(c.frais);
+const montant=c=>Math.max(0,brut(c)-num(c.remise));   // remise = code promo appliqué à l'enregistrement
+const paye=c=>S.paiements.reduce((s,p)=>p.colisId===c.id?s+num(p.montant):s,0);
+const reste=c=>montant(c)-paye(c);
+const EST=[['preparation','En préparation'],['transit','En transit'],['arrive','Arrivé'],['dedouane','Dédouané']];
+const NEXT={preparation:['transit','Marquer parti'],transit:['arrive','Marquer arrivé'],arrive:['dedouane','Marquer dédouané']};
+const ST={entrepot:['En entrepôt','s-mute'],affecte:['Chargement prévu','s-mute'],transit:['En transit','s-info'],arrive:['Arrivé, en douane','s-warn'],dispo:['À retirer','s-ok'],livre:['Livré','s-done']};
+const statut=c=>{if(c.livre)return'livre';const e=c.expeditionId&&byId('expeditions',c.expeditionId);if(!e)return'entrepot';return{preparation:'affecte',transit:'transit',arrive:'arrive',dedouane:'dispo'}[e.statut]||'affecte'};
+const cname=id=>str(byId('clients',id)?.nom)||'Client supprimé';
+const chip=x=>`<span class="chip ${mode(x)}">${MODE[mode(x)]}</span>`;
+const pill=k=>`<span class="pill ${ST[k][1]}">${ST[k][0]}</span>`;
+const route=e=>(str(e.origine)||'?')+' → '+(str(e.destination)||'?');
+function newCode(pre,list,field){const d=new Date(),ym=p2(d.getFullYear()%100)+p2(d.getMonth()+1);let n=list.filter(x=>str(x[field]).startsWith(pre+'-'+ym)).length+1,c;do{c=pre+'-'+ym+'-'+String(n++).padStart(3,'0')}while(list.some(x=>x[field]===c));return c}
+
+/* ---------- Stockage : base partagée, sinon cet appareil ---------- */
+let db=null,ready=false,readOnly=false;const LS='gestion-cargo-v1';
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+const store={
+  async save(c,id,data){
+    if(db){const ref=id?db.collection(c).doc(id):db.collection(c).doc();await ref.set(data);return ref.id}
+    id=id||rid();const i=S[c].findIndex(x=>x.id===id);if(i<0)S[c].push({id,...data});else S[c][i]={id,...data};saveLocal();refresh();return id},
+  async patch(c,id,part){
+    if(db)return db.collection(c).doc(id).update(part);
+    const x=byId(c,id);if(x)Object.assign(x,part);saveLocal();refresh()},
+  async del(c,id){
+    if(db)return db.collection(c).doc(id).delete();
+    S[c]=S[c].filter(x=>x.id!==id);saveLocal();refresh()},
+  async logo(data){
+    if(db)return db.doc('config/logo').set({data});
+    S.logo={data};saveLocal();refresh()},
+  async config(data){
+    if(db)return db.doc('config/app').set(data);
+    S.config=data;saveLocal();refresh()}
+};
+function setSync(t){$('#sync').textContent=t}
+function startLocal(){
+  try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d)for(const k of [...COLLS,'config','logo'])if(d[k])S[k]=d[k]}catch(e){}
+  ready=true;setSync('Enregistré sur cet appareil seulement');refresh()}
+function startCloud(){
+  const fresh={};let timer=setTimeout(()=>{setSync('Données injoignables pour l\'instant, elles peuvent ne pas être à jour')},10000);
+  const check=()=>{if([...COLLS,'config'].every(k=>fresh[k])){clearTimeout(timer);setSync('Synchronisé, partagé avec votre équipe')}};
+  const fail=e=>{clearTimeout(timer);setSync('Connexion à la base perdue. Rouvrez la page plus tard.')};
+  for(const c of COLLS)db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)fresh[c]=1;ready=true;check();refresh()},fail);
+  db.collection('acces').onSnapshot(s=>{S.acces=s.docs.map(d=>({...d.data(),id:d.id}));accLoaded=true;refresh()},fail);
+  if(ME.isOwner)db.collection('membres').onSnapshot(s=>{S.membres=s.docs.map(d=>({...d.data(),id:d.id}));refresh()},()=>{});
+  else if(ME.id)db.doc('membres/'+ME.id).get().then(s=>{if(!s.exists&&!s.metadata.fromCache)return db.doc('membres/'+ME.id).set({depuis:today()})}).catch(()=>{});
+  db.doc('config/logo').onSnapshot(s=>{S.logo=s.exists?{...s.data()}:{};refresh()},()=>{});
+  db.doc('config/app').onSnapshot(s=>{S.config=s.exists?{...s.data()}:{};if(!s.metadata.fromCache)fresh.config=1;check();refresh()},fail)}
+async function run(fn,okMsg){
+  if(!ready){toast('Connexion en cours, réessayez dans un instant.');return false}
+  try{await fn();if(okMsg)toast(okMsg);return true}
+  catch(e){const code=e&&e.code;toast(e&&e.msg?e.msg:code==='no_lines'?'Ajoutez au moins un article avec sa désignation.':code==='has_colis'?'Ce client a encore des colis : supprimez-les ou réaffectez-les d\'abord.':code==='invalid_argument'?'Enregistrement refusé : vous n\'avez pas le droit de modifier ces données.':code==='quota_exceeded'?'La base est pleine : supprimez d\'anciens enregistrements.':'Enregistrement impossible pour l\'instant. Réessayez.');return false}}
+let tt;function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,4200)}
+
+/* ---------- Formulaire générique ---------- */
+function fieldHtml(f,v){v=v??f.def??'';const id='f-'+f.k;let c;
+  if(f.type==='select')c=`<select id="${id}">`+f.options.map(([a,b])=>`<option value="${esc(a)}"${str(v)===str(a)?' selected':''}>${esc(b)}</option>`).join('')+'</select>';
+  else if(f.type==='textarea')c=`<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
+  else c=`<input id="${id}" type="${f.type==='number'?'text':f.type||'text'}" value="${esc(v)}"${f.type==='number'?' inputmode="decimal"':''}${f.list?` list="dl-${f.k}" autocomplete="off"`:''}>`+(f.list?`<datalist id="dl-${f.k}">${f.list.map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`:'');
+  return `<label class="fld${f.wide?' wide':''}" for="${id}"><span>${esc(f.label)}${f.req?' *':''}</span>${c}</label>`}
+function openForm({title,fields,values={},hint,onSave,onDelete,setup,extra}){
+  const m=$('#modal');
+  m.innerHTML=`<form class="sheet" id="frm" novalidate><h2>${esc(title)}</h2><div class="fgrid">${fields.map(f=>fieldHtml(f,values[f.k])).join('')}</div>${extra||''}<p class="hint" id="f-hint"></p><p class="err" id="f-err"></p><div class="factions">${onDelete?'<button type="button" class="btn danger" id="f-del">Supprimer</button>':''}<span class="grow"></span><button type="button" class="btn" id="f-cancel">Annuler</button><button class="btn primary" id="f-save">Enregistrer</button></div></form>`;
+  m.hidden=false;
+  const read=()=>{const o={};for(const f of fields){const v=$('#f-'+f.k).value.trim();o[f.k]=f.type==='number'?num(v):v}return o};
+  const upd=()=>{if(hint)$('#f-hint').textContent=hint(read())};
+  const frm=$('#frm');frm.addEventListener('input',upd);frm.addEventListener('change',upd);
+  if(setup)setup(read,upd);upd();
+  $('#f-cancel').onclick=closeForm;
+  frm.addEventListener('submit',async ev=>{ev.preventDefault();const v=read();
+    const miss=fields.find(f=>f.req&&(f.type==='number'?!(v[f.k]>0):!v[f.k]));
+    if(miss){$('#f-err').textContent='Renseignez : '+miss.label;$('#f-'+miss.k).focus();return}
+    $('#f-save').disabled=true;let after;if(await run(async()=>{after=await onSave(v)},'Enregistré.')){closeForm();if(typeof after==='function')after()}else if($('#f-save'))$('#f-save').disabled=false});
+  if(onDelete){let armed=false;$('#f-del').onclick=async()=>{if(!armed){armed=true;$('#f-del').textContent='Confirmer la suppression';return}
+    if(await run(onDelete,'Supprimé.'))closeForm()}}
+  const first=frm.querySelector('input,select,textarea');if(first)first.focus()}
+function closeForm(){$('#modal').hidden=true;$('#modal').innerHTML=''}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)closeForm()});
+
+/* ---------- Formulaires métier ---------- */
+const keepEx=(old,d)=>{if(old&&old.exemple)d.exemple=true;return d};
+function expOptions(m,cur){return[['','Pas encore affecté (reste en entrepôt)'],...S.expeditions.filter(e=>mode(e)===m&&(e.statut!=='dedouane'||e.id===cur)).map(e=>[e.id,str(e.ref)+' · '+route(e)])]}
+function formColis(id){
+  const o=id?byId('colis',id):null,c=cfg();
+  const v=o?{...o,client:cname(o.clientId)}:{mode:'air',tarif:c.tarifAir||'',nb:1,dateReception:today()};
+  const unit=m=>m==='air'?'kg':'m³';
+  openForm({title:o?'Colis '+str(o.code):'Nouveau colis',values:v,fields:[
+    {k:'mode',label:'Mode de transport',type:'select',options:[['air','Aérien (facturé au kg)'],['mer','Maritime (facturé au m³)']]},
+    {k:'client',label:'Client (celui qui paie)',req:1,list:S.clients.map(x=>str(x.nom))},
+    {k:'tel',label:'Téléphone (si nouveau client)'},
+    {k:'email',label:'E-mail (si nouveau client)'},
+    {k:'expediteur',label:'Expéditeur (nom)'},
+    {k:'expediteurTel',label:'Téléphone de l\'expéditeur'},
+    {k:'receveur',label:'Receveur (nom)'},
+    {k:'receveurTel',label:'Téléphone du receveur'},
+    {k:'description',label:'Contenu',req:1},
+    {k:'nb',label:'Nombre de colis',type:'number'},
+    {k:'poids',label:'Poids (kg)',type:'number'},
+    {k:'volume',label:'Volume (m³)',type:'number'},
+    {k:'tarif',label:'Tarif par kg ou par m³ ('+devise()+')',type:'number'},
+    {k:'frais',label:'Autres frais ('+devise()+')',type:'number'},
+    {k:'dateReception',label:'Reçu le',type:'date'},
+    {k:'promo',label:'Code promo',list:S.promos.filter(q=>q.actif!=='non').map(q=>str(q.code))},
+    {k:'partenaireId',label:'Partenaire (si nouveau client)',type:'select',options:[['','Aucun'],...S.partenaires.map(q=>[q.id,str(q.nom)])]},
+    {k:'expeditionId',label:'Expédition',type:'select',wide:1,options:expOptions(mode(v),v.expeditionId)},
+    {k:'note',label:'Note',type:'textarea',wide:1}],
+    hint:x=>{const b=x.mode==='air'?x.poids:x.volume;return'Montant : '+money(b*x.tarif+x.frais)+'  ('+qty(b,unit(x.mode))+' × '+money(x.tarif)+(x.frais?' + frais':'')+')'+(x.promo?' · avant la remise du code promo':'')},
+    setup:(read,upd)=>{$('#f-mode').addEventListener('change',()=>{const m=$('#f-mode').value,t=$('#f-tarif'),other=m==='air'?c.tarifMer:c.tarifAir,mine=m==='air'?c.tarifAir:c.tarifMer;
+      if(!t.value||num(t.value)===num(other))t.value=mine||'';
+      $('#f-expeditionId').innerHTML=expOptions(m,'').map(([a,b])=>`<option value="${esc(a)}">${esc(b)}</option>`).join('');upd()})},
+    onSave:async x=>{
+      let cl=S.clients.find(k=>str(k.nom).toLowerCase()===x.client.toLowerCase()),clientId=cl&&cl.id;
+      if(!cl){const pr=x.promo&&S.promos.find(q=>str(q.code).toUpperCase()===x.promo.toUpperCase());if(pr&&pr.clientId)throw{msg:'Ce code promo est réservé à un autre client.'};clientId=await store.save('clients',null,{nom:x.client,tel:x.tel,email:x.email,partenaireId:x.partenaireId,ville:'',note:''})}
+      const promo=x.promo.toUpperCase(),remise=promoRemise(promo,clientId,(x.mode==='air'?x.poids:x.volume)*x.tarif+x.frais,o);
+      const data=keepEx(o,{promo,remise,code:o?o.code:newCode(x.mode==='air'?'AIR':'MER',S.colis,'code'),mode:x.mode,clientId,description:x.description,nb:x.nb||1,poids:x.poids,volume:x.volume,tarif:x.tarif,frais:x.frais,expediteur:x.expediteur,expediteurTel:x.expediteurTel,receveur:x.receveur,receveurTel:x.receveurTel,dateReception:x.dateReception,expeditionId:x.expeditionId,note:x.note,livre:!!(o&&o.livre),dateLivraison:o?str(o.dateLivraison):''});
+      const nid=await store.save('colis',id,data);if(!o){const nc={...data,id:nid};return()=>openNotif([{cl:cl||{nom:x.client,tel:x.tel},cs:[nc]}],statut(nc),'Colis enregistré · '+data.code,nc)}},
+    onDelete:o&&(async()=>{for(const p of S.paiements.filter(p=>p.colisId===id))await store.del('paiements',p.id);await store.del('colis',id)})})}
+function formExp(id){
+  const o=id?byId('expeditions',id):null,v=o||{mode:'air',statut:'preparation'};
+  openForm({title:o?'Expédition '+str(o.ref):'Nouvelle expédition',values:v,fields:[
+    {k:'mode',label:'Mode',type:'select',options:[['air','Aérien (vol)'],['mer','Maritime (conteneur)']]},
+    {k:'ref',label:'Référence (laisser vide : automatique)'},
+    {k:'origine',label:'Départ',req:1,list:['Guangzhou','Yiwu','Shanghai','Shenzhen','Dubaï','Istanbul','Paris']},
+    {k:'destination',label:'Arrivée',req:1,list:['Conakry','Bamako','Dakar','Abidjan','Freetown','Lomé']},
+    {k:'transporteur',label:'Compagnie aérienne ou maritime'},
+    {k:'numero',label:'N° LTA (aérien) ou N° BL (maritime)'},
+    {k:'conteneur',label:'N° de conteneur (maritime)'},
+    {k:'statut',label:'Statut',type:'select',options:EST},
+    {k:'dateDepart',label:'Date de départ',type:'date'},
+    {k:'dateArrivee',label:'Arrivée prévue',type:'date'},
+    {k:'note',label:'Note',type:'textarea',wide:1}],
+    onSave:x=>store.save('expeditions',id,keepEx(o,{...x,ref:x.ref||newCode(x.mode==='air'?'VOL':'CTN',S.expeditions,'ref')})),
+    onDelete:o&&(async()=>{for(const c of S.colis.filter(c=>c.expeditionId===id))await store.patch('colis',c.id,{expeditionId:''});await store.del('expeditions',id)})})}
+function formClient(id){
+  const o=id?byId('clients',id):null;
+  openForm({title:o?'Client':'Nouveau client',values:o||{},fields:[
+    {k:'nom',label:'Nom',req:1},{k:'tel',label:'Téléphone (avec l\'indicatif du pays)'},{k:'email',label:'E-mail'},{k:'ville',label:'Ville'},{k:'partenaireId',label:'Apporté par le partenaire',type:'select',options:[['','Aucun'],...S.partenaires.map(q=>[q.id,str(q.nom)])]},{k:'note',label:'Note',type:'textarea',wide:1}],
+    onSave:x=>store.save('clients',id,keepEx(o,{...x,carte:o?str(o.carte):'',pointsUtilises:o?num(o.pointsUtilises):0})),
+    onDelete:o&&(async()=>{if(S.colis.some(c=>c.clientId===id))throw{code:'has_colis'};await store.del('clients',id)})})}
+function formPay(id,colisId){
+  const o=id?byId('paiements',id):null,list=S.colis.filter(c=>reste(c)>0.005||(o&&c.id===o.colisId)||c.id===colisId);
+  if(!list.length){toast('Aucun colis n\'a de solde à encaisser.');return}
+  const pre=colisId||(o&&o.colisId)||list[0].id,pc=byId('colis',pre);
+  openForm({title:o?'Paiement':'Encaisser un paiement',values:o||{colisId:pre,montant:pc?Math.max(0,+reste(pc).toFixed(2)):'',date:today(),moyen:'Espèces'},fields:[
+    {k:'colisId',label:'Colis',type:'select',wide:1,options:list.map(c=>[c.id,str(c.code)+' · '+cname(c.clientId)+' · reste '+money(reste(c))])},
+    {k:'montant',label:'Montant ('+devise()+')',type:'number',req:1},
+    {k:'date',label:'Date',type:'date'},
+    {k:'moyen',label:'Moyen',type:'select',options:['Espèces','Mobile money','Virement','Autre'].map(a=>[a,a])},
+    {k:'note',label:'Note'}],
+    onSave:async x=>{const data=keepEx(o,{...x,clientId:(byId('colis',x.colisId)||{}).clientId||''});if(o&&o.mailLe)data.mailLe=o.mailLe;const nid=await store.save('paiements',id,data);if(!o)return()=>afterPay({...data,id:nid},true)},
+    onDelete:o&&(()=>store.del('paiements',id))})}
+
+/* ---------- Documents : packing list et factures ---------- */
+let dl=null;
+const PAPER_CSS=`.paper{background:#fff;color:#111;color-scheme:light;padding:22px;border:1px solid #bbb;font:13px/1.4 Arial,Helvetica,sans-serif;overflow-x:auto}
+.paper h1{font:700 22px Arial,sans-serif;letter-spacing:.06em;margin:0 0 4px;text-transform:uppercase}
+.paper .co{font-weight:700;font-size:16px}
+.paper .top{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
+.paper .info{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 18px;margin-bottom:12px}
+.paper table{border-collapse:collapse;width:100%}
+.paper th,.paper td{border:1px solid #777;padding:5px 7px;text-align:left;color:#111;font:13px Arial,sans-serif;text-transform:none;letter-spacing:0;white-space:normal;vertical-align:top}
+.paper th{background:#eee;font-weight:700}
+.paper .r{text-align:right;white-space:nowrap}
+.paper tfoot td{font-weight:700}
+.paper .sign{display:flex;justify-content:space-between;gap:20px;margin-top:40px}
+.paper .small{color:#444;font-size:12px;margin-top:10px}
+.paper h1{color:#1a1f6e}
+.paper .top{border-bottom-color:#3d4fe0}
+.paper .logo{max-height:60px;max-width:170px;display:block;margin-bottom:5px}
+.paper .lbl{border:3px solid #1a1f6e;border-radius:12px;overflow:hidden;max-width:440px;margin:0 auto 18px;page-break-inside:avoid;break-inside:avoid}
+.paper .lbl.air{border-color:#b93a06}
+.paper .lbl .lt{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;color:#fff;background:linear-gradient(90deg,#1a1f6e,#0787a8)}
+.paper .lbl.air .lt{background:linear-gradient(90deg,#b93a06,#f08a1b)}
+.paper .lbl .lc{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;min-width:0}
+.paper .lbl .lc img{background:#fff;border-radius:6px;padding:3px;max-height:40px;max-width:90px}
+.paper .lbl .md{font-weight:700;font-size:14px;letter-spacing:.1em;background:#fff;color:#1a1f6e;border-radius:99px;padding:2px 12px;white-space:nowrap}
+.paper .lbl.air .md{color:#b93a06}
+.paper .lbl .big{font:700 30px 'Courier New',monospace;text-align:center;padding:12px 10px 4px;color:#1a1f6e;background:#eaf0ff;overflow-wrap:anywhere}
+.paper .lbl .rt{text-align:center;font-weight:700;font-size:16px;padding:0 10px 10px;color:#0787a8;background:#eaf0ff}
+.paper .lbl.air .big,.paper .lbl.air .rt{background:#fff1e4}
+.paper .lbl.air .big{color:#7a2703}.paper .lbl.air .rt{color:#c2470a}
+.paper .lbl .pp{display:grid;grid-template-columns:1fr 1fr;border-top:2px solid #1a1f6e;border-bottom:2px solid #1a1f6e}
+.paper .lbl.air .pp{border-color:#b93a06}
+.paper .lbl .pp>div{padding:9px 14px}.paper .lbl .pp>div+div{border-left:2px solid #1a1f6e}
+.paper .lbl.air .pp>div+div{border-left-color:#b93a06}
+.paper .lbl .cap{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#0787a8;font-weight:700}
+.paper .lbl.air .cap{color:#c2470a}
+.paper .lbl .nm{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.paper .lbl .ft{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px 6px}
+.paper .lbl .pc{font-weight:700;font-size:18px;color:#1a1f6e}
+.paper .lbl .small{margin:0;padding:0 14px 10px}
+.paper .fc{width:430px;max-width:100%;min-height:262px;border-radius:18px;padding:18px 22px;margin:0 auto 14px;color:#fff;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(135deg,#7a3c12,#c98544);page-break-inside:avoid}
+.paper .fc.argent{background:linear-gradient(135deg,#4a5468,#a4afc4)}
+.paper .fc.or{background:linear-gradient(135deg,#8a5a00,#e3b93a)}
+.paper .fc .ft1{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:700}
+.paper .fc .ft1 img{background:#fff;border-radius:6px;padding:3px;max-height:38px;max-width:90px}
+.paper .fc .tag{font-size:11px;letter-spacing:.16em;text-transform:uppercase;border:1.5px solid #fff;border-radius:99px;padding:2px 10px;white-space:nowrap}
+.paper .fc .nm{font-size:24px;font-weight:700;overflow-wrap:anywhere;margin-top:14px}
+.paper .fc .no{font:700 20px 'Courier New',monospace;letter-spacing:.12em;margin:4px 0 12px}
+.paper .fc .ft3{display:flex;justify-content:space-between;gap:10px}
+.paper .fc .cp{font-size:10px;letter-spacing:.12em;text-transform:uppercase;opacity:.9}
+.paper .fc .vl{font-size:18px;font-weight:700}
+.paper .rc .top{border-bottom:4px solid #0f9457}
+.paper .rc .amt{background:linear-gradient(90deg,#0b7d49,#3f9a12);color:#fff;border-radius:12px;padding:14px 18px;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.paper .rc .amt span{font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+.paper .rc .amt b{font-size:26px}
+.paper .rc th{background:#eaf0ff;color:#1a1f6e;border-color:#9fb0e6}
+.paper .rc td{border-color:#9fb0e6}
+.paper .rc .due td,.paper .rc .due th{background:#fff1e4;color:#7a2703;font-weight:700}
+.paper .rc .sign{border-top:2px dashed #9fb0e6;padding-top:14px}`;
+document.head.insertAdjacentHTML('beforeend','<style>'+PAPER_CSS+'</style>');
+const nf=(n,d=2)=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:d}).format(n||0);
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+function paperHead(titre,numero,rows,date){const c=cfg();return`<div class="top"><div>${logoSrc()?`<img class="logo" src="${logoSrc()}" alt="">`:''}<div class="co">${esc(c.entreprise||'Nom de votre entreprise')}</div><div>${esc(c.adresse)}</div><div>${esc(c.telephone)}</div></div><div style="text-align:right"><h1>${titre}</h1><div>N° ${esc(numero)}</div><div>Date : ${fdate(date||today())}</div></div></div><div class="info">${rows.filter(r=>r[1]).map(r=>`<div><b>${r[0]} :</b> ${esc(r[1])}</div>`).join('')}</div>`}
+function expInfo(e){const air=mode(e)==='air';return[['Mode',MODE[mode(e)]],['Trajet',route(e)],[air?'Compagnie':'Armateur',e.transporteur],[air?'N° LTA':'N° BL',e.numero],['Conteneur',air?'':e.conteneur],['Départ',e.dateDepart&&fdate(e.dateDepart)],['Arrivée prévue',e.dateArrivee&&fdate(e.dateArrivee)]]}
+const signBlock=(a,b)=>`<div class="sign"><div>${a||'Établi par : '+esc(cfg().entreprise)}</div><div>${b||'Signature et cachet'}</div></div>`;
+function openDoc(title,fname,html,land){const m=$('#modal');
+  m.innerHTML=`<div class="sheet wide"><h2>${esc(title)}</h2><div class="paper" id="paper">${html}</div><div class="factions"><span class="grow"></span><button class="btn" id="d-copy">Copier le texte</button><button class="btn primary" id="d-dl">Imprimer (PDF)</button><button class="btn" id="d-close">Fermer</button></div></div>`;m.hidden=false;
+  $('#d-close').onclick=closeForm;
+  $('#d-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#paper').innerText);toast('Texte copié.')}catch(e){toast('La copie a été refusée par le navigateur.')}};
+  $('#d-dl').onclick=async()=>{const b=$('#d-dl');b.disabled=true;await printDoc(title,fname,html,land);if($('#d-dl'))$('#d-dl').disabled=false}}
+function makePdf(html,land,scale){const box=document.createElement('div');box.className='paper';box.style.cssText='border:0;padding:0;overflow:visible;width:'+(land?1040:720)+'px';box.innerHTML=html;
+  return window.html2pdf().set({margin:10,image:{type:'jpeg',quality:.92},html2canvas:{scale:scale||2,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:land?'landscape':'portrait'},pagebreak:{mode:['css','legacy'],avoid:['tr','.lbl','.sign']}}).from(box).outputPdf('blob')}
+async function printDoc(title,fname,html,land){
+  if(!dl){toast('Impression indisponible dans cette fenêtre. Ouvrez l\'application depuis votre compte Claude, ou utilisez « Copier le texte ».');return}
+  const safe=fname.replace(/[^\w.-]+/g,'-');
+  try{
+    if(window.html2pdf){toast('Préparation du PDF…');
+      const blob=await makePdf(html,land);
+      await dl.save({filename:safe+'.pdf',data:blob});toast('PDF enregistré. Ouvrez-le et lancez l\'impression.')}
+    else{await dl.save({filename:safe+'.html',data:'<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{margin:24px}'+PAPER_CSS+'.paper{border:0;padding:0}</style></head><body><div class="paper">'+html+'</div><script>onload=function(){print()}<\/script></body></html>'});toast('Fichier enregistré. Ouvrez-le : l\'impression se lance toute seule.')}
+  }catch(e){if(e&&e.code==='declined')return;toast(e&&e.code==='host_unavailable'?'Cette application Claude ne peut pas enregistrer de fichier. Ouvrez la page dans un navigateur ou sur un ordinateur.':'Le PDF n\'a pas pu être créé. Réessayez, ou utilisez « Copier le texte ».')}}
+function packingList(cs,titre,numero,fname,info){
+  const g=new Map();for(const c of cs){if(!g.has(c.clientId))g.set(c.clientId,[]);g.get(c.clientId).push(c)}
+  const nb=a=>sum(a,c=>num(c.nb)||1),rows=[...g].map(([k,a])=>({cl:byId('clients',k)||{},a})).sort((x,y)=>str(x.cl.nom).localeCompare(str(y.cl.nom)));
+  openDoc(titre,fname,paperHead('Packing list',numero,[...info,['Nombre de clients',String(rows.length)],['Nombre total de colis',nf(nb(cs),0)]])+`<table><thead><tr><th>N°</th><th>Client</th><th>Téléphone</th><th>Ville</th><th class="r">Nb colis</th><th>Suivi et contenu</th><th class="r">Poids (kg)</th><th class="r">Volume (m³)</th><th class="r">Fret (${devise()})</th><th class="r">Payé</th><th class="r">Reste à payer</th></tr></thead><tbody>${rows.map((r,i)=>{const t=sum(r.a,montant),p=sum(r.a,paye);return`<tr><td>${i+1}</td><td><b>${esc(r.cl.nom||'Client supprimé')}</b></td><td>${esc(r.cl.tel)}</td><td>${esc(r.cl.ville)}</td><td class="r"><b>${nf(nb(r.a),0)}</b></td><td>${r.a.map(c=>esc(c.code)+' · '+esc(c.description)+' ('+nf(num(c.nb)||1,0)+')'+(c.receveur?' → '+esc(c.receveur):'')).join('<br>')}</td><td class="r">${nf(sum(r.a,c=>num(c.poids)))}</td><td class="r">${nf(sum(r.a,c=>num(c.volume)),3)}</td><td class="r">${nf(t)}</td><td class="r">${nf(p)}</td><td class="r"><b>${nf(t-p)}</b></td></tr>`}).join('')}</tbody><tfoot><tr><td colspan="4">Total</td><td class="r">${nf(nb(cs),0)}</td><td></td><td class="r">${nf(sum(cs,c=>num(c.poids)))}</td><td class="r">${nf(sum(cs,c=>num(c.volume)),3)}</td><td class="r">${esc(money(sum(cs,montant)))}</td><td class="r">${esc(money(sum(cs,paye)))}</td><td class="r">${esc(money(sum(cs,montant)-sum(cs,paye)))}</td></tr></tfoot></table>`+signBlock(),true)}
+function docPacking(id){const e=byId('expeditions',id);if(!e)return;const cs=S.colis.filter(c=>c.expeditionId===id);
+  if(!cs.length){toast('Cette expédition n\'a pas encore de colis.');return}
+  packingList(cs,'Packing list '+str(e.ref),str(e.ref),'packing-list-'+str(e.ref),expInfo(e))}
+const INV={depart:{titre:'Entrepôt de départ',list:()=>S.colis.filter(c=>['entrepot','affecte'].includes(statut(c))).sort((a,b)=>str(a.dateReception).localeCompare(str(b.dateReception)))},
+  arrivee:{titre:'Entrepôt d\'arrivée, colis non livrés',list:()=>S.colis.filter(c=>['arrive','dispo'].includes(statut(c))).sort((a,b)=>cname(a.clientId).localeCompare(cname(b.clientId)))}};
+function docInventaire(k){const l=INV[k].list();if(!l.length){toast('Aucun colis en stock ici.');return}const no='INV-'+today().replace(/-/g,'');
+  openDoc('Inventaire · '+INV[k].titre,'inventaire-'+k+'-'+no,paperHead('Inventaire',no,[['Lieu',INV[k].titre],['Nombre de colis',nf(sum(l,c=>num(c.nb)||1),0)]])+`<table><thead><tr><th>N°</th><th>Suivi</th><th>Mode</th><th>Client</th><th>Receveur</th><th>Contenu</th><th class="r">Nb colis</th><th class="r">Poids (kg)</th><th class="r">Volume (m³)</th><th>Statut</th><th>Reçu le</th><th>Pointage</th></tr></thead><tbody>${l.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c.code)}</td><td>${MODE[mode(c)]}</td><td>${esc(cname(c.clientId))}</td><td>${esc(c.receveur)}</td><td>${esc(c.description)}</td><td class="r">${nf(num(c.nb)||1,0)}</td><td class="r">${nf(num(c.poids))}</td><td class="r">${nf(num(c.volume),3)}</td><td>${ST[statut(c)][0]}</td><td>${fdate(c.dateReception)}</td><td></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="6">Total</td><td class="r">${nf(sum(l,c=>num(c.nb)||1),0)}</td><td class="r">${nf(sum(l,c=>num(c.poids)))}</td><td class="r">${nf(sum(l,c=>num(c.volume)),3)}</td><td colspan="3"></td></tr></tfoot></table>`+signBlock('Inventaire fait par (nom et signature)','Contrôlé par'),true)}
+const SEL=new Set();
+function updSel(){for(const k of [...SEL])if(!byId('colis',k))SEL.delete(k);const b=$('#sel-btn');if(b)b.textContent='Packing list de la sélection ('+SEL.size+')'}
+function docPackingSel(){updSel();const cs=S.colis.filter(c=>SEL.has(c.id));
+  if(!cs.length){toast('Cochez d\'abord les colis à mettre dans la packing list.');return}
+  const ex=[...new Set(cs.map(c=>c.expeditionId||''))],e=ex.length===1&&ex[0]&&byId('expeditions',ex[0]),no='PL-'+today().replace(/-/g,'');
+  packingList(cs,'Packing list de '+cs.length+' enregistrements',no,'packing-list-'+no,e?[['Expédition',e.ref],...expInfo(e)]:[])}
+function docFactureExp(id){const e=byId('expeditions',id);if(!e)return;const cs=S.colis.filter(c=>c.expeditionId===id);
+  if(!cs.length){toast('Cette expédition n\'a pas encore de colis.');return}
+  openDoc('Facture commerciale '+str(e.ref),'facture-commerciale-'+str(e.ref),paperHead('Facture commerciale','FC-'+str(e.ref),expInfo(e))+`<table><thead><tr><th>N°</th><th>Marque / suivi</th><th>Expéditeur</th><th>Receveur</th><th>Désignation</th><th class="r">Nb colis</th><th class="r">Quantité taxée</th><th class="r">Fret (${devise()})</th></tr></thead><tbody>${cs.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c.code)}</td><td>${esc(c.expediteur)}</td><td>${esc(recv(c))}</td><td>${esc(c.description)}</td><td class="r">${nf(num(c.nb)||1,0)}</td><td class="r">${esc(mode(c)==='air'?qty(num(c.poids),'kg'):qty(num(c.volume),'m³'))}</td><td class="r">${nf(montant(c))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">Total</td><td class="r">${nf(sum(cs,c=>num(c.nb)||1),0)}</td><td></td><td class="r">${esc(money(sum(cs,montant)))}</td></tr></tfoot></table>`+signBlock(),true)}
+function docFacture(colisId){const c=byId('colis',colisId);if(!c)return;const cl=byId('clients',c.clientId)||{},e=c.expeditionId&&byId('expeditions',c.expeditionId);
+  const cs=e?S.colis.filter(x=>x.clientId===c.clientId&&x.expeditionId===c.expeditionId):[c],tot=sum(cs,montant),pay=sum(cs,paye);
+  openDoc('Facture '+str(cl.nom),'facture-'+str(c.code),paperHead('Facture commerciale','FC-'+str(c.code),[['Client',cl.nom],['Téléphone',cl.tel],['Ville',cl.ville],['Expéditeur',c.expediteur],['Receveur',c.receveur],...(e?[['Expédition',e.ref],...expInfo(e)]:[['Mode',MODE[mode(c)]]])])+`<table><thead><tr><th>Suivi</th><th>Désignation</th><th class="r">Nb colis</th><th class="r">Quantité taxée</th><th class="r">Tarif</th><th class="r">Autres frais</th><th class="r">Fret (${devise()})</th></tr></thead><tbody>${cs.map(x=>`<tr><td>${esc(x.code)}</td><td>${esc(x.description)}</td><td class="r">${nf(num(x.nb)||1,0)}</td><td class="r">${esc(mode(x)==='air'?qty(num(x.poids),'kg'):qty(num(x.volume),'m³'))}</td><td class="r">${nf(num(x.tarif))}</td><td class="r">${nf(num(x.frais))}</td><td class="r">${nf(montant(x))}</td></tr>`).join('')}</tbody><tfoot>${sum(cs,x=>num(x.remise))>0?`<tr><td colspan="6">Remise code promo (${esc([...new Set(cs.map(x=>str(x.promo)).filter(Boolean))].join(', '))}), déjà déduite</td><td class="r">−${nf(sum(cs,x=>num(x.remise)))}</td></tr>`:''}<tr><td colspan="6">Total du fret</td><td class="r">${esc(money(tot))}</td></tr><tr><td colspan="6">Déjà payé</td><td class="r">${esc(money(pay))}</td></tr><tr><td colspan="6">Reste à payer</td><td class="r">${esc(money(tot-pay))}</td></tr></tfoot></table>`+signBlock())}
+
+function recuParts(p){if(typeof p==='string')p=byId('paiements',p);if(!p)return null;
+  const all=[...S.paiements.filter(x=>x.id!==p.id),p],c=byId('colis',p.colisId),cl=byId('clients',p.clientId||(c&&c.clientId))||{},e=c&&c.expeditionId&&byId('expeditions',c.expeditionId);
+  const ord=all.sort((a,b)=>str(a.date).localeCompare(str(b.date))||str(a.id).localeCompare(str(b.id))),no='REC-'+String(ord.findIndex(x=>x.id===p.id)+1).padStart(4,'0');
+  const upto=c?sum(all.filter(x=>x.colisId===c.id),x=>num(x.montant)):num(p.montant),due=c?montant(c)-upto:0;
+  const html='<div class="rc">'+paperHead('Reçu de paiement',no,[['Reçu de',cl.nom],['Téléphone',cl.tel],['E-mail',cl.email],['Date du paiement',fdate(p.date)],['Moyen de paiement',p.moyen],['Note',p.note]])+`<div class="amt"><span>Montant reçu</span><b>${esc(money(num(p.montant)))}</b></div><table><tbody>${c?`<tr><th>Pour le colis</th><td>${esc(c.code)} · ${esc(c.description)} · ${chipTxt(c)}${e?' · expédition '+esc(e.ref):''}</td></tr><tr><th>Total du fret</th><td class="r">${esc(money(montant(c)))}</td></tr><tr><th>Total payé à ce jour</th><td class="r">${esc(money(upto))}</td></tr><tr class="due"><th>Reste à payer</th><td class="r">${esc(money(due))}</td></tr>`:`<tr><th>Objet</th><td>Paiement</td></tr>`}</tbody></table>`+signBlock('Le caissier','Le client')+'</div>';
+  return{p,c,cl,no,upto,due,html,title:'Reçu de paiement '+no,fname:'recu-'+no}}
+function docRecu(id){const R=recuParts(id);if(R)openDoc(R.title,R.fname,R.html)}
+function recuMsg(R){const co=cfg(),p=R.p,c=R.c;
+  return`Bonjour ${str(R.cl.nom)}, nous avons bien reçu votre paiement de ${money(num(p.montant))} le ${fdate(p.date)} (${str(p.moyen)||'paiement'})${c?' pour le colis '+str(c.code)+' ('+str(c.description)+')':''}.\nReçu n° ${R.no}.${c?'\nTotal du fret : '+money(montant(c))+'\nPayé à ce jour : '+money(R.upto)+'\nReste à payer : '+money(R.due):''}\nMerci de votre confiance.\n${[co.entreprise,co.telephone].filter(Boolean).join(' · ')}`.trim()}
+const okMail=v=>/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(str(v));
+const b64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(blob)});
+let mcp=null;
+function mailErr(e){const c=e&&e.code;
+  if(['needs_reauth','server_not_connected','selection_required','server_not_found'].includes(c))return'E-mail non envoyé : Gmail n\'est pas connecté à votre compte Claude. Connectez-le dans les connecteurs de Claude, puis réessayez.';
+  if(['not_in_manifest','blocked_by_policy','approval_required','not_granted','capability_disabled','capability_removed','consent_required'].includes(c))return'E-mail non envoyé : l\'envoi par Gmail n\'a pas été autorisé pour cette page. Autorisez Gmail quand Claude le demande, puis réessayez.';
+  if(c==='held_export')return'E-mail non envoyé. '+str(e.message);
+  if(c==='tool_error'||c==='bad_request')return'E-mail non envoyé : Gmail a refusé le message. Vérifiez l\'adresse e-mail du client.';
+  return'L\'envoi n\'a pas pu être confirmé. Regardez dans vos messages envoyés de Gmail avant de réessayer.'}
+function afterPay(p,auto){const R=recuParts(p);if(!R)return;const cl=R.cl,txt=recuMsg(R),tel=str(cl.tel).replace(/\D/g,''),mail=okMail(cl.email)?str(cl.email):'',m=$('#modal');
+  const wa=t=>'https://wa.me/'+tel+'?text='+encodeURIComponent(t);
+  m.innerHTML=`<div class="sheet"><h2>${auto?'Paiement enregistré':'Envoyer le reçu'} · ${esc(R.no)}</h2><div class="nmsg"><div><b>${esc(cl.nom||'Client')}</b> <span class="sub">${esc(cl.tel)}${mail?' · '+esc(mail):''}</span></div><textarea id="n-t0" rows="9" aria-label="Message du reçu">${esc(txt)}</textarea>
+    <div class="factions">${tel.length>=8?`<a class="btn primary" id="n-w0" target="_blank" rel="noopener" href="${esc(wa(txt))}">Envoyer sur WhatsApp</a>`:''}<button class="btn" id="m-send"${mail&&mcp?'':' hidden'}>${p.mailLe?'Renvoyer par e-mail':'Envoyer par e-mail'}</button><button class="btn" id="n-copy">Copier le message</button><button class="btn" id="n-pdf">Voir le reçu (PDF)</button></div>
+    <p id="m-st" role="status" style="margin:4px 0;font-weight:600"></p>
+    <p class="sub">${tel.length>=8?'WhatsApp : le message est prêt, il reste à appuyer sur « Envoyer » dans WhatsApp. ':'WhatsApp : ajoutez le téléphone du client, avec l\'indicatif du pays. '}L'e-mail part de votre propre adresse Gmail, avec le reçu en PDF.</p></div>
+    <div class="factions"><span class="grow"></span><button class="btn" id="n-close">Fermer</button></div></div>`;m.hidden=false;
+  const st=t=>{const el=$('#m-st');if(el)el.textContent=t};
+  $('#n-close').onclick=closeForm;$('#n-pdf').onclick=()=>openDoc(R.title,R.fname,R.html);
+  $('#n-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#n-t0').value);toast('Message copié.')}catch(e){toast('La copie a été refusée par le navigateur.')}};
+  $('#n-t0').addEventListener('input',()=>{const a=$('#n-w0');if(a)a.href=wa($('#n-t0').value)});
+  let busy=false;
+  const send=async()=>{if(busy||!mail||!mcp)return;busy=true;const b=$('#m-send');if(b)b.disabled=true;st('Envoi de l\'e-mail à '+mail+'…');
+    try{const input={to:[mail],subject:'Reçu de paiement '+R.no+(cfg().entreprise?' · '+cfg().entreprise:''),body:($('#n-t0')?$('#n-t0').value:txt)};let joint=false;
+      if(window.html2pdf){try{let d=await b64(await makePdf(R.html,false,1.5));if(d.length>650000)d=await b64(await makePdf(R.html,false,1));if(d&&d.length<=650000){input.attachments=[{content:d,filename:R.fname+'.pdf',mimeType:'application/pdf'}];joint=true}}catch(e){}}
+      await mcp.callTool('Gmail','send_message',input,{cache:false});
+      st('E-mail envoyé à '+mail+(joint?' avec le reçu en PDF.':' (sans pièce jointe).'));
+      store.patch('paiements',p.id,{mailLe:today()}).catch(()=>{});
+    }catch(e){st(mailErr(e))}
+    busy=false;if($('#m-send')){$('#m-send').disabled=false;$('#m-send').textContent='Renvoyer par e-mail'}};
+  $('#m-send').onclick=send;
+  if(p.mailLe)st('E-mail déjà envoyé le '+fdate(p.mailLe)+'.');
+  else if(!mail)st('Pas d\'e-mail : ce client n\'a pas d\'adresse e-mail enregistrée.');
+  else if(!mcp)st('E-mail non envoyé : Gmail n\'est pas disponible dans cette fenêtre.');
+  else if(auto&&cfg().mailAuto!==false)send();
+  else st('E-mail prêt pour '+mail+'.')}
+const chipTxt=x=>MODE[mode(x)].toLowerCase();
+function docBordereau(colisId,type){const c=typeof colisId==='string'?byId('colis',colisId):colisId;if(!c)return;const cl=byId('clients',c.clientId)||{},e=c.expeditionId&&byId('expeditions',c.expeditionId),liv=type==='livraison';
+  const cs=liv&&e?S.colis.filter(x=>x.clientId===c.clientId&&x.expeditionId===c.expeditionId):[c],due=sum(cs,x=>Math.max(0,reste(x)));
+  const titre=liv?'Bordereau de livraison':'Bordereau de réception',no=(liv?'BLV-':'BR-')+str(c.code);
+  openDoc(titre+' '+str(c.code),(liv?'bordereau-livraison-':'bordereau-reception-')+str(c.code),paperHead(titre,no,[['Client',cl.nom],['Téléphone',cl.tel],['Ville',cl.ville],['Expéditeur',[c.expediteur,c.expediteurTel].filter(Boolean).join(' · ')],['Receveur',[c.receveur,c.receveurTel].filter(Boolean).join(' · ')],['Mode',MODE[mode(c)]],[liv?'Livré le':'Reçu en entrepôt le',fdate(liv?(c.dateLivraison||today()):c.dateReception)],...(e?[['Expédition',e.ref],['Trajet',route(e)],[mode(e)==='air'?'N° LTA':'N° BL',e.numero]]:[])])+`<table><thead><tr><th>Suivi</th><th>Désignation</th><th class="r">Nb colis</th><th class="r">Poids (kg)</th><th class="r">Volume (m³)</th><th>Observations</th></tr></thead><tbody>${cs.map(x=>`<tr><td>${esc(x.code)}</td><td>${esc(x.description)}</td><td class="r">${nf(num(x.nb)||1,0)}</td><td class="r">${nf(num(x.poids))}</td><td class="r">${nf(num(x.volume),3)}</td><td>${esc(x.note)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="2">Total</td><td class="r">${nf(sum(cs,x=>num(x.nb)||1),0)}</td><td class="r">${nf(sum(cs,x=>num(x.poids)))}</td><td class="r">${nf(sum(cs,x=>num(x.volume)),3)}</td><td></td></tr></tfoot></table><p class="small">${liv?'Le client reconnaît avoir reçu les colis ci-dessus en bon état. Reste à payer : '+esc(money(due))+'.':'Colis reçus en entrepôt pour expédition. Montant du fret : '+esc(money(sum(cs,montant)))+'.'}</p>`+(liv?signBlock('Remis par : '+esc(cfg().entreprise),'Reçu par le client (nom et signature)'):signBlock('Déposé par (nom et signature)','Reçu par : '+esc(cfg().entreprise))))}
+const recv=c=>str(c.receveur)||cname(c.clientId);
+function docEtiquette(c){if(typeof c==='string')c=byId('colis',c);if(!c)return;const e=c.expeditionId&&byId('expeditions',c.expeditionId),n=Math.min(60,Math.max(1,Math.round(num(c.nb))||1)),co=cfg();let h='';
+  for(let i=1;i<=n;i++)h+=`<div class="lbl ${mode(c)}"><div class="lt"><span class="lc">${logoSrc()?`<img src="${logoSrc()}" alt="">`:''}<span>${esc(co.entreprise||'Nom de votre entreprise')}</span></span><span class="md">${mode(c)==='air'?'AÉRIEN':'MARITIME'}</span></div><div class="big">${esc(c.code)}</div><div class="rt">${e?esc(route(e)):''}</div><div class="pp"><div><div class="cap">Expéditeur</div><div class="nm">${esc(c.expediteur)||'—'}</div><div>${esc(c.expediteurTel)}</div></div><div><div class="cap">Receveur</div><div class="nm">${esc(recv(c))}</div><div>${esc(c.receveurTel)}</div></div></div><div class="ft"><div><div class="cap">Contenu</div>${esc(c.description)}</div><div><div class="cap">${mode(c)==='air'?'Poids':'Volume'}</div>${esc(mode(c)==='air'?qty(num(c.poids),'kg'):qty(num(c.volume),'m³'))}</div><div><div class="cap">Reçu le</div>${fdate(c.dateReception)}</div><div><div class="cap">Colis</div><span class="pc">${i} / ${n}</span></div></div>${co.telephone?`<div class="small">${esc(co.telephone)}</div>`:''}</div>`;
+  openDoc('Étiquette '+str(c.code),'etiquette-'+str(c.code),h)}
+function openDocs(id){const c=byId('colis',id);if(!c)return;const m=$('#modal');
+  m.innerHTML=`<div class="sheet"><h2>Documents · ${esc(c.code)}</h2><div class="nmsg"><button class="btn" data-d="etiq">Étiquette du colis</button><button class="btn" data-d="recep">Bordereau de réception</button><button class="btn" data-d="facture">Facture</button><button class="btn" data-d="livr">Bordereau de livraison</button></div><p class="sub">Les reçus de paiement se trouvent dans la Caisse, sur chaque paiement.</p><div class="factions"><span class="grow"></span><button class="btn" id="d-close">Fermer</button></div></div>`;m.hidden=false;
+  $('#d-close').onclick=closeForm;
+  m.querySelector('.nmsg').onclick=ev=>{const d=ev.target.dataset.d;if(d==='etiq')docEtiquette(id);else if(d==='facture')docFacture(id);else if(d==='recep')docBordereau(id,'reception');else if(d==='livr')docBordereau(id,'livraison')}}
+
+/* ---------- Messages aux clients, pour chaque étape ---------- */
+function message(cl,cs,k){
+  const c0=cs[0],e=(c0.expeditionId&&byId('expeditions',c0.expeditionId))||{},n=cs.length>1,c=cfg();
+  const obj=n?'vos colis '+cs.map(x=>str(x.code)).join(', '):'votre colis '+str(c0.code)+' ('+str(c0.description)+')';
+  const due=sum(cs,x=>Math.max(0,reste(x))),ref=e.numero?' Référence '+(mode(e)==='air'?'LTA ':'BL ')+str(e.numero)+'.':'';
+  const q=mode(c0)==='air'?qty(sum(cs,x=>num(x.poids)),'kg'):qty(sum(cs,x=>num(x.volume)),'m³');
+  const t={
+    entrepot:`nous avons bien reçu ${obj} dans notre entrepôt. Transport ${MODE[mode(c0)].toLowerCase()}, ${q}. Montant du fret : ${money(sum(cs,montant))}.`,
+    affecte:`${obj} ${n?'sont programmés':'est programmé'} sur l'expédition ${str(e.ref)||'à venir'}${e.origine?' ('+route(e)+')':''}${e.dateDepart?', départ prévu le '+fdate(e.dateDepart):''}.`,
+    transit:`${obj} ${n?'ont':'a'} quitté ${str(e.origine)||'notre entrepôt'}${e.dateDepart?' le '+fdate(e.dateDepart):''}. Arrivée prévue à ${str(e.destination)||'destination'}${e.dateArrivee?' le '+fdate(e.dateArrivee):''}.${ref}`,
+    arrive:`${obj} ${n?'sont arrivés':'est arrivé'} à ${str(e.destination)||'destination'}. Le dédouanement est en cours, nous vous préviendrons dès que vous pourrez ${n?'les':'le'} retirer.`,
+    dispo:`${obj} ${n?'sont dédouanés et disponibles':'est dédouané et disponible'} au retrait.${due>0.005?' Reste à payer : '+money(due)+'.':''}`,
+    livre:`${obj} vous ${n?'ont été livrés':'a été livré'}${c0.dateLivraison?' le '+fdate(c0.dateLivraison):''}. Merci de votre confiance.`};
+  return`Bonjour ${str(cl.nom)}, ${t[k]}\n${[c.entreprise,c.telephone].filter(Boolean).join(' · ')}`.trim()}
+function openNotif(items,stage,title,fresh,gen){const m=$('#modal');
+  m.innerHTML=`<div class="sheet"><h2>${esc(title)}</h2>${gen?'':`<label class="fld" for="n-stage"><span>Étape à annoncer</span><select id="n-stage">${Object.keys(ST).map(k=>`<option value="${k}"${k===stage?' selected':''}>${ST[k][0]}</option>`).join('')}</select></label>`}<div id="n-list"></div>${fresh?'<div class="factions"><button class="btn primary" id="n-etiq">Étiquette du colis</button><button class="btn" id="n-bord">Bordereau de réception</button></div>':''}<p class="sub">Le message part de votre téléphone ou de votre WhatsApp : relisez-le, puis envoyez-le vous-même.</p><div class="factions"><span class="grow"></span><button class="btn" id="n-close">Fermer</button></div></div>`;m.hidden=false;
+  const wa=(tel,txt)=>'https://wa.me/'+tel+'?text='+encodeURIComponent(txt);
+  const draw=()=>{const k=gen?'':$('#n-stage').value;$('#n-list').innerHTML=items.map((it,i)=>{const tel=str(it.cl.tel).replace(/\D/g,''),txt=gen?gen(it):message(it.cl,it.cs,k);return`<div class="nmsg"><div><b>${esc(it.cl.nom||'Client')}</b> <span class="sub">${esc(it.cl.tel)}</span></div><textarea id="n-t${i}" rows="${Math.min(14,txt.split('\n').length+3)}" aria-label="Message">${esc(txt)}</textarea><div class="factions"><button class="btn sm" data-n="${i}">Copier le message</button>${tel.length>=8?`<a class="btn sm primary" id="n-w${i}" data-tel="${tel}" target="_blank" rel="noopener" href="${esc(wa(tel,txt))}">Ouvrir dans WhatsApp</a>`:'<span class="sub">Ajoutez le téléphone du client (avec l\'indicatif du pays) pour ouvrir WhatsApp.</span>'}</div></div>`}).join('')};
+  draw();if(!gen)$('#n-stage').onchange=draw;$('#n-close').onclick=closeForm;
+  if(fresh){$('#n-etiq').onclick=()=>docEtiquette(fresh);$('#n-bord').onclick=()=>docBordereau(fresh,'reception')}
+  $('#n-list').addEventListener('input',ev=>{const t=ev.target;if(t.tagName!=='TEXTAREA')return;const a=$('#n-w'+t.id.slice(3));if(a)a.href=wa(a.dataset.tel,t.value)});
+  $('#n-list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-n]');if(!b)return;try{await navigator.clipboard.writeText($('#n-t'+b.dataset.n).value);toast('Message copié.')}catch(e){toast('La copie a été refusée par le navigateur.')}})}
+const debtors=()=>S.clients.map(cl=>({cl,cs:S.colis.filter(c=>c.clientId===cl.id&&reste(c)>0.005)})).filter(x=>x.cs.length).sort((a,b)=>sum(b.cs,reste)-sum(a.cs,reste));
+function rappelMsg(it){const c=cfg(),n=it.cs.length>1,dispo=it.cs.some(x=>statut(x)==='dispo');
+  return`Bonjour ${str(it.cl.nom)}, sauf erreur de notre part, il reste ${money(sum(it.cs,reste))} à payer pour ${n?'vos colis':'votre colis'} :\n${it.cs.map(x=>'- '+str(x.code)+' ('+str(x.description)+') : '+money(reste(x))).join('\n')}\nMerci de régler ce montant${dispo?' pour retirer '+(n?'vos colis':'votre colis'):' dès que possible'}.\n${[c.entreprise,c.telephone].filter(Boolean).join(' · ')}`.trim()}
+function rappel(id){const items=debtors().filter(x=>!id||x.cl.id===id);
+  if(!items.length){toast('Aucun paiement en attente.');return}
+  openNotif(items,'',id?'Rappel de paiement':'Rappels de paiement · '+items.length+' clients',null,rappelMsg)}
+function notifColis(id){const c=byId('colis',id);if(c)openNotif([{cl:byId('clients',c.clientId)||{},cs:[c]}],statut(c),'Informer le client')}
+function notifExp(id){const e=byId('expeditions',id);if(!e)return;const g={};
+  for(const c of S.colis.filter(c=>c.expeditionId===id&&!c.livre))(g[c.clientId]=g[c.clientId]||[]).push(c);
+  const items=Object.keys(g).map(k=>({cl:byId('clients',k)||{},cs:g[k]}));
+  if(!items.length){toast('Aucun client à informer pour cette expédition.');return}
+  openNotif(items,statut(items[0].cs[0]),'Informer les clients · '+str(e.ref))}
+
+/* ---------- Factures commerciales libres ---------- */
+const totalFac=f=>sum(f.lignes||[],l=>num(l.q)*num(l.pu))+num(f.fret)+num(f.assurance);
+function docFactureCom(f){if(typeof f==='string')f=byId('factures',f);if(!f)return;const L=f.lignes||[],st=sum(L,l=>num(l.q)*num(l.pu));
+  openDoc('Facture commerciale '+str(f.numero),'facture-commerciale-'+str(f.numero),paperHead('Facture commerciale',str(f.numero),[['Acheteur',f.acheteur],['Téléphone',f.acheteurTel],['Adresse',f.acheteurAdresse],['Mode de transport',MODE[mode(f)]],['Incoterm',f.incoterm],['Départ',f.depart],['Destination',f.arrivee],['Conditions de paiement',f.conditions]],f.date)+`<table><thead><tr><th>N°</th><th>Désignation</th><th class="r">Quantité</th><th>Unité</th><th class="r">Prix unitaire</th><th class="r">Montant (${devise()})</th></tr></thead><tbody>${L.map((l,i)=>`<tr><td>${i+1}</td><td>${esc(l.d)}</td><td class="r">${nf(num(l.q),3)}</td><td>${esc(l.u)}</td><td class="r">${nf(num(l.pu))}</td><td class="r">${nf(num(l.q)*num(l.pu))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">Sous-total marchandises</td><td class="r">${nf(st)}</td></tr>${num(f.fret)?`<tr><td colspan="5">Fret</td><td class="r">${nf(num(f.fret))}</td></tr>`:''}${num(f.assurance)?`<tr><td colspan="5">Assurance</td><td class="r">${nf(num(f.assurance))}</td></tr>`:''}<tr><td colspan="5">Total</td><td class="r">${esc(money(totalFac(f)))}</td></tr></tfoot></table>${f.note?`<p class="small">${esc(f.note)}</p>`:''}`+signBlock('Le vendeur : '+esc(cfg().entreprise),'Signature et cachet'))}
+function formFactureCom(id){
+  const o=id?byId('factures',id):null,v=o||{date:today(),incoterm:'FOB',mode:'mer'},L=o&&o.lignes&&o.lignes.length?o.lignes:[{q:1,u:'pcs'}];
+  const line=(l={})=>`<div class="fl"><input class="l-d" placeholder="Désignation" value="${esc(l.d)}" aria-label="Désignation"><input class="l-q" inputmode="decimal" placeholder="Qté" value="${esc(l.q??'')}" aria-label="Quantité"><input class="l-u" placeholder="Unité" value="${esc(l.u??'')}" aria-label="Unité"><input class="l-p" inputmode="decimal" placeholder="Prix unit." value="${esc(l.pu??'')}" aria-label="Prix unitaire"><button type="button" class="btn sm" data-rm aria-label="Retirer cette ligne">×</button></div>`;
+  const lines=()=>[...document.querySelectorAll('#f-lines .fl')].map(r=>({d:r.querySelector('.l-d').value.trim(),q:num(r.querySelector('.l-q').value),u:r.querySelector('.l-u').value.trim(),pu:num(r.querySelector('.l-p').value)})).filter(l=>l.d);
+  openForm({title:o?'Facture '+str(o.numero):'Nouvelle facture commerciale',values:v,fields:[
+    {k:'numero',label:'Numéro (laisser vide : automatique)'},{k:'date',label:'Date',type:'date'},
+    {k:'acheteur',label:'Acheteur (nom ou société)',req:1,list:S.clients.map(x=>str(x.nom))},{k:'acheteurTel',label:'Téléphone de l\'acheteur'},
+    {k:'acheteurAdresse',label:'Adresse de l\'acheteur',wide:1},
+    {k:'mode',label:'Mode de transport',type:'select',options:[['mer','Maritime'],['air','Aérien']]},
+    {k:'incoterm',label:'Incoterm',type:'select',options:['EXW','FOB','CFR','CIF','CPT','CIP','DAP','DDP'].map(a=>[a,a])},
+    {k:'depart',label:'Port ou aéroport de départ',list:['Guangzhou','Shenzhen','Shanghai','Ningbo','Dubaï','Istanbul']},
+    {k:'arrivee',label:'Destination',list:['Conakry','Bamako','Dakar','Abidjan','Freetown','Lomé']},
+    {k:'fret',label:'Fret ('+devise()+')',type:'number'},{k:'assurance',label:'Assurance ('+devise()+')',type:'number'},
+    {k:'conditions',label:'Conditions de paiement',wide:1},{k:'note',label:'Note',type:'textarea',wide:1}],
+    extra:`<div class="flh">Articles : désignation, quantité, unité, prix unitaire (${devise()})</div><div id="f-lines">${L.map(line).join('')}</div><button type="button" class="btn sm" id="f-add">+ Ajouter un article</button>`,
+    hint:x=>'Total : '+money(sum(lines(),l=>l.q*l.pu)+x.fret+x.assurance),
+    setup:(read,upd)=>{$('#f-add').onclick=()=>{$('#f-lines').insertAdjacentHTML('beforeend',line({q:1,u:'pcs'}));const a=document.querySelectorAll('#f-lines .l-d');a[a.length-1].focus()};
+      $('#f-lines').addEventListener('click',ev=>{if(ev.target.closest('[data-rm]')){ev.target.closest('.fl').remove();upd()}})},
+    onSave:async x=>{const lignes=lines();if(!lignes.length)throw{code:'no_lines'};
+      const data={...x,numero:x.numero||newCode('FC',S.factures,'numero'),lignes};const nid=await store.save('factures',id,data);return()=>docFactureCom({...data,id:nid})},
+    onDelete:o&&(()=>store.del('factures',id))})}
+
+/* ---------- Codes promo, fidélité, partenaires ---------- */
+const cash=l=>sum(l.filter(p=>!p.points),p=>num(p.montant));
+const payCl=id=>{const ids=new Set(S.colis.filter(c=>c.clientId===id).map(c=>c.id));return cash(S.paiements.filter(p=>ids.has(p.colisId)))};
+const ptsGagnes=cl=>Math.floor(payCl(cl.id)/Math.max(1,num(cfg().fidTranche)||10));
+const ptsSolde=cl=>Math.max(0,ptsGagnes(cl)-num(cl.pointsUtilises));
+const niveau=cl=>{const g=ptsGagnes(cl),c=cfg();return g>=num(c.fidOr)?['or','Or']:g>=num(c.fidArgent)?['argent','Argent']:['bronze','Bronze']};
+const promoUses=(code,sauf)=>S.colis.filter(c=>str(c.promo).toUpperCase()===str(code).toUpperCase()&&c.id!==sauf).length;
+const promoTxt=q=>q.type==='fixe'?money(num(q.valeur)):nf(num(q.valeur))+' %';
+const promoEtat=q=>q.actif==='non'?['Désactivé','s-mute']:q.expire&&q.expire<today()?['Expiré','s-warn']:num(q.max)>0&&promoUses(q.code)>=num(q.max)?['Épuisé','s-mute']:['Actif','s-ok'];
+function promoRemise(code,clientId,montantBrut,old){if(!code)return 0;const q=S.promos.find(x=>str(x.code).toUpperCase()===code);
+  if(!q)throw{msg:'Code promo inconnu. Vérifiez-le dans « Fidélité et promos ».'};
+  if(!(old&&str(old.promo).toUpperCase()===code)){
+    if(q.actif==='non')throw{msg:'Ce code promo est désactivé.'};
+    if(q.expire&&q.expire<today())throw{msg:'Ce code promo a expiré le '+fdate(q.expire)+'.'};
+    if(q.clientId&&q.clientId!==clientId)throw{msg:'Ce code promo est réservé à un autre client.'};
+    if(num(q.max)>0&&promoUses(code,old&&old.id)>=num(q.max))throw{msg:'Ce code promo a déjà été utilisé le nombre de fois prévu.'}}
+  return Math.min(montantBrut,q.type==='fixe'?num(q.valeur):montantBrut*num(q.valeur)/100)}
+function formPromo(id,clientId){const o=id?byId('promos',id):null;
+  openForm({title:o?'Code promo '+str(o.code):'Nouveau code promo',values:o||{type:'pct',valeur:10,max:1,actif:'oui',clientId:clientId||''},fields:[
+    {k:'code',label:'Code (laisser vide : automatique)'},
+    {k:'type',label:'Type de remise',type:'select',options:[['pct','Pourcentage du fret'],['fixe','Montant fixe ('+devise()+')']]},
+    {k:'valeur',label:'Valeur de la remise',type:'number',req:1},
+    {k:'clientId',label:'Réservé à',type:'select',options:[['','Tous les clients'],...[...S.clients].sort((a,b)=>str(a.nom).localeCompare(str(b.nom))).map(c=>[c.id,str(c.nom)])]},
+    {k:'expire',label:'Valable jusqu\'au',type:'date'},
+    {k:'max',label:'Nombre d\'utilisations (0 : illimité)',type:'number'},
+    {k:'actif',label:'État',type:'select',options:[['oui','Actif'],['non','Désactivé']]},
+    {k:'note',label:'Note',wide:1}],
+    onSave:async x=>{const code=(x.code||newCode('VIP',S.promos,'code')).toUpperCase().replace(/\s+/g,'');
+      if(x.type==='pct'&&x.valeur>100)throw{msg:'Une remise en pourcentage ne peut pas dépasser 100 %.'};
+      if(S.promos.some(q=>q.id!==id&&str(q.code).toUpperCase()===code))throw{msg:'Ce code existe déjà.'};
+      await store.save('promos',id,keepEx(o,{...x,code}))},
+    onDelete:o&&(()=>store.del('promos',id))})}
+function notifPromo(id){const q=byId('promos',id);if(!q)return;const co=cfg(),cls=q.clientId?[byId('clients',q.clientId)].filter(Boolean):bestClients().slice(0,10).map(x=>x.cl);
+  if(!cls.length){toast('Aucun client à informer.');return}
+  openNotif(cls.map(cl=>({cl,cs:[]})),'','Annoncer le code '+str(q.code),null,it=>`Bonjour ${str(it.cl.nom)}, pour vous remercier de votre fidélité, voici votre code promo : ${str(q.code)}.\nIl vous donne ${promoTxt(q)} de remise sur le fret de votre prochain envoi${q.expire?', jusqu\'au '+fdate(q.expire):''}. Donnez ce code au moment de déposer votre colis.\n${[co.entreprise,co.telephone].filter(Boolean).join(' · ')}`.trim())}
+const bestClients=()=>S.clients.map(cl=>({cl,paye:payCl(cl.id),nb:S.colis.filter(c=>c.clientId===cl.id).length})).filter(x=>x.nb).sort((a,b)=>b.paye-a.paye||b.nb-a.nb);
+function creerCarte(id){const cl=byId('clients',id);if(!cl)return;run(()=>store.patch('clients',id,{carte:newCode('FID',S.clients,'carte')}),'Carte de fidélité créée.')}
+function docCarte(id){const cl=byId('clients',id);if(!cl||!cl.carte)return;const co=cfg(),[k,l]=niveau(cl);
+  openDoc('Carte de fidélité '+str(cl.nom),'carte-fidelite-'+str(cl.carte),`<div class="fc ${k}"><div class="ft1"><span style="display:flex;align-items:center;gap:9px">${logoSrc()?`<img src="${logoSrc()}" alt="">`:''}<span>${esc(co.entreprise||'Nom de votre entreprise')}</span></span><span class="tag">Carte de fidélité</span></div><div><div class="nm">${esc(cl.nom)}</div><div class="no">${esc(cl.carte)}</div></div><div class="ft3"><div><div class="cp">Niveau</div><div class="vl">${l}</div></div><div><div class="cp">Points</div><div class="vl">${nf(ptsSolde(cl),0)}</div></div><div><div class="cp">Téléphone</div><div class="vl" style="font-size:14px">${esc(cl.tel)||'—'}</div></div></div></div><p class="small" style="text-align:center">1 point pour ${esc(money(num(co.fidTranche)||10))} payés${num(co.fidValeur)>0?' · 1 point vaut '+esc(money(num(co.fidValeur)))+' de remise':''} · Argent à ${nf(num(co.fidArgent),0)} points, Or à ${nf(num(co.fidOr),0)} points.</p>`)}
+function formPoints(id){const cl=byId('clients',id);if(!cl)return;const v=num(cfg().fidValeur),solde=ptsSolde(cl),list=S.colis.filter(c=>c.clientId===id&&reste(c)>0.005);
+  if(!(v>0)){toast('Réglez d\'abord la valeur d\'un point dans Paramètres.');return}
+  if(solde<1){toast('Ce client n\'a pas encore de points à utiliser.');return}
+  if(!list.length){toast('Ce client n\'a aucun colis avec un reste à payer.');return}
+  openForm({title:'Utiliser des points · '+str(cl.nom),values:{colisId:list[0].id,points:solde},fields:[
+    {k:'colisId',label:'Colis à payer avec les points',type:'select',wide:1,options:list.map(c=>[c.id,str(c.code)+' · reste '+money(reste(c))])},
+    {k:'points',label:'Points à utiliser (solde : '+nf(solde,0)+')',type:'number',req:1}],
+    hint:x=>nf(x.points,0)+' points = '+money(x.points*v)+' de remise',
+    onSave:async x=>{const pts=Math.floor(x.points),c=byId('colis',x.colisId);if(pts<1||pts>solde)throw{msg:'Le client n\'a que '+nf(solde,0)+' points.'};
+      if(pts*v>reste(c)+0.005)throw{msg:'C\'est plus que le reste à payer de ce colis ('+money(reste(c))+').'};
+      await store.save('paiements',null,{colisId:c.id,clientId:id,montant:pts*v,date:today(),moyen:'Points fidélité',points:true,note:pts+' points'});
+      await store.patch('clients',id,{pointsUtilises:num(cl.pointsUtilises)+pts})}})}
+/* Partenaires : commission = taux × sommes réellement encaissées auprès des clients qu'ils ont apportés */
+function partStats(pa){const cls=S.clients.filter(c=>c.partenaireId===pa.id),rows=cls.map(cl=>({cl,nb:S.colis.filter(c=>c.clientId===cl.id).length,enc:payCl(cl.id)})),enc=sum(rows,r=>r.enc),com=enc*num(pa.taux)/100,vers=S.versements.filter(v=>v.partenaireId===pa.id),verse=sum(vers,v=>num(v.montant));
+  return{rows,enc,com,vers,verse,du:com-verse}}
+function formPart(id){const o=id?byId('partenaires',id):null;
+  openForm({title:o?'Partenaire '+str(o.nom):'Nouveau compte partenaire',values:o||{taux:5},fields:[
+    {k:'nom',label:'Nom du partenaire',req:1},{k:'tel',label:'Téléphone (avec l\'indicatif du pays)'},
+    {k:'email',label:'E-mail'},{k:'taux',label:'Commission (% des sommes encaissées)',type:'number',req:1},
+    {k:'note',label:'Note',type:'textarea',wide:1}],
+    onSave:async x=>{if(x.taux>100)throw{msg:'La commission ne peut pas dépasser 100 %.'};await store.save('partenaires',id,keepEx(o,{...x,code:o?str(o.code):newCode('PRT',S.partenaires,'code')}))},
+    onDelete:o&&(async()=>{if(S.versements.some(v=>v.partenaireId===id))throw{msg:'Ce partenaire a déjà reçu des versements : gardez son compte pour l\'historique.'};await store.del('partenaires',id)})})}
+function formVers(partId,id){const o=id?byId('versements',id):null,pa=byId('partenaires',o?o.partenaireId:partId);if(!pa)return;const st=partStats(pa);
+  openForm({title:'Versement de commission · '+str(pa.nom),values:o||{montant:Math.max(0,+st.du.toFixed(2))||'',date:today(),moyen:'Espèces'},fields:[
+    {k:'montant',label:'Montant versé ('+devise()+')',type:'number',req:1},{k:'date',label:'Date',type:'date'},
+    {k:'moyen',label:'Moyen',type:'select',options:['Espèces','Mobile money','Virement','Autre'].map(a=>[a,a])},{k:'note',label:'Note'}],
+    hint:()=>'Commission restant à verser : '+money(st.du+(o?num(o.montant):0)),
+    onSave:x=>store.save('versements',id,keepEx(o,{...x,partenaireId:pa.id})),
+    onDelete:o&&(()=>store.del('versements',id))})}
+function docReleve(id){const pa=byId('partenaires',id);if(!pa)return;const st=partStats(pa);
+  openDoc('Relevé partenaire '+str(pa.nom),'releve-partenaire-'+str(pa.code),paperHead('Relevé de commissions',str(pa.code),[['Partenaire',pa.nom],['Téléphone',pa.tel],['E-mail',pa.email],['Taux de commission',nf(num(pa.taux))+' %']])+`<table><thead><tr><th>N°</th><th>Client apporté</th><th class="r">Colis</th><th class="r">Encaissé (${devise()})</th><th class="r">Commission</th></tr></thead><tbody>${st.rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.cl.nom)}</td><td class="r">${r.nb}</td><td class="r">${nf(r.enc)}</td><td class="r">${nf(r.enc*num(pa.taux)/100)}</td></tr>`).join('')||'<tr><td colspan="5">Aucun client apporté pour l\'instant.</td></tr>'}</tbody><tfoot><tr><td colspan="3">Total</td><td class="r">${nf(st.enc)}</td><td class="r">${esc(money(st.com))}</td></tr></tfoot></table>${st.vers.length?`<p class="small"><b>Versements déjà faits</b></p><table><thead><tr><th>Date</th><th>Moyen</th><th>Note</th><th class="r">Montant</th></tr></thead><tbody>${[...st.vers].sort((a,b)=>str(a.date).localeCompare(str(b.date))).map(v=>`<tr><td>${fdate(v.date)}</td><td>${esc(v.moyen)}</td><td>${esc(v.note)}</td><td class="r">${nf(num(v.montant))}</td></tr>`).join('')}</tbody></table>`:''}<table style="margin-top:12px"><tbody><tr><th>Commission totale</th><td class="r">${esc(money(st.com))}</td></tr><tr><th>Déjà versé</th><td class="r">${esc(money(st.verse))}</td></tr><tr><th>Reste à verser</th><td class="r"><b>${esc(money(st.du))}</b></td></tr></tbody></table>`+signBlock('Établi par : '+esc(cfg().entreprise),'Le partenaire'))}
+function notifPart(id){const pa=byId('partenaires',id);if(!pa)return;const st=partStats(pa),co=cfg();
+  openNotif([{cl:pa,cs:[]}],'','Message au partenaire',null,()=>`Bonjour ${str(pa.nom)}, voici le point sur votre compte partenaire (code ${str(pa.code)}).\nClients apportés : ${st.rows.length}\nEncaissé grâce à vous : ${money(st.enc)}\nCommission (${nf(num(pa.taux))} %) : ${money(st.com)}\nDéjà versé : ${money(st.verse)}\nReste à vous verser : ${money(st.du)}\nMerci pour votre collaboration.\n${[co.entreprise,co.telephone].filter(Boolean).join(' · ')}`.trim())}
+
+/* ---------- Utilisateurs et accès ---------- */
+const userIds=()=>[...new Set([...S.membres.map(m=>m.id),...S.acces.map(a=>a.id)])].filter(i=>i!==ME.id);
+function usersCard(){
+  if(!db)return'<div class="card" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Disponible quand l\'application est ouverte depuis votre compte Claude.</p></div>';
+  const ids=userIds();
+  return`<div class="card" id="users" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Pour ajouter une personne : partagez l'application avec elle comme Contributeur, depuis le menu de partage de la page. Dès qu'elle l'ouvre une première fois, elle apparaît ici, sans aucun accès. Cochez ensuite les rubriques qui la concernent. Vous seul voyez les Paramètres.</p>`+(ids.length?ids.map((id,i)=>{const a=byId('acces',id)||{},sec=Array.isArray(a.sections)?a.sections:[];return`<div class="urow" data-u="${esc(id)}"><div class="uname"><b data-name="${esc(id)}">Utilisateur ${i+1}</b><input class="ulabel" id="ul-${esc(id)}" placeholder="Poste (ex. agent entrepôt, caissier)" value="${esc(a.label)}" aria-label="Poste"></div><div class="uchk">${SECT.map(([k,l])=>`<label><input type="checkbox" class="uacc" id="ua-${esc(id)}-${k}" value="${k}"${sec.includes(k)?' checked':''}> ${l}</label>`).join('')}</div></div>`}).join(''):'<p class="empty">Aucun autre utilisateur pour l\'instant.</p>')+'</div>'}
+function nameFill(){const ids=userIds();if(!USER||!ids.length)return;USER.profiles(ids).then(ps=>{for(const el of document.querySelectorAll('[data-name]')){const p=ps[el.dataset.name];if(p&&p.name)el.textContent=p.name}},()=>{})}
+const accQ={};
+function saveAcces(row){const id=row.dataset.u,data={sections:[...row.querySelectorAll('.uacc:checked')].map(x=>x.value),label:row.querySelector('.ulabel').value.trim()};
+  accQ[id]=(accQ[id]||Promise.resolve()).then(()=>run(()=>db.doc('acces/'+id).set(data),'Accès mis à jour.'))}
+
+/* ---------- Vues ---------- */
+const F={q:'',mode:'',statut:'',exp:''};
+const head=(t,btn)=>`<div class="head"><h1>${t}</h1>${btn||''}</div>`;
+const V={
+'tableau-de-bord':{shell:()=>head('Tableau de bord','<button class="btn primary" data-act="new-colis">+ Nouveau colis</button>')+'<div id="body"></div>',
+  fill(){
+    const cnt={};for(const k in ST)cnt[k]={air:0,mer:0};let due=0,kg=0,m3=0;
+    for(const c of S.colis){const s=statut(c);cnt[s][mode(c)]++;due+=Math.max(0,reste(c));if(s!=='livre'){if(mode(c)==='air')kg+=num(c.poids);else m3+=num(c.volume)}}
+    const tot=k=>cnt[k].air+cnt[k].mer;
+    const arr=S.expeditions.filter(e=>e.statut==='transit').sort((a,b)=>str(a.dateArrivee||'9').localeCompare(str(b.dateArrivee||'9')));
+    const debt=S.clients.map(cl=>[cl,S.colis.filter(c=>c.clientId===cl.id).reduce((s,c)=>s+reste(c),0)]).filter(x=>x[1]>0.005).sort((a,b)=>b[1]-a[1]).slice(0,6);
+    $('#body').innerHTML=`<div class="tiles">
+      <div class="tile"><b>${tot('entrepot')+tot('affecte')}</b><span>colis en entrepôt, à charger</span></div>
+      <div class="tile"><b>${tot('transit')+tot('arrive')}</b><span>colis en route ou en douane</span></div>
+      <div class="tile${tot('dispo')?' alert':''}"><b>${tot('dispo')}</b><span>colis à retirer par les clients</span></div>
+      <div class="tile${due>0?' alert':''}"><b>${esc(money(due))}</b><span>reste à encaisser</span></div></div>
+    <div class="cols">
+      <div class="card"><h2>Où sont les colis</h2><div class="scroll"><table><thead><tr><th>Étape</th><th class="n">Aérien</th><th class="n">Maritime</th></tr></thead><tbody>
+        ${Object.keys(ST).map(k=>`<tr><td>${pill(k)}</td><td class="n">${cnt[k].air}</td><td class="n">${cnt[k].mer}</td></tr>`).join('')}
+        <tr><td class="sub">Fret non livré</td><td class="n">${esc(qty(kg,'kg'))}</td><td class="n">${esc(qty(m3,'m³'))}</td></tr></tbody></table></div></div>
+      <div class="card"><h2>Prochaines arrivées</h2>${arr.length?'<div class="scroll"><table><tbody>'+arr.map(e=>{const d=days(e.dateArrivee);return`<tr><td>${chip(e)}<br><span class="code">${esc(e.ref)}</span></td><td>${esc(route(e))}<br><span class="sub">prévu le ${fdate(e.dateArrivee)}</span></td><td class="n">${d==null?'':d<0?`<span class="due">retard ${-d} j</span>`:d===0?'aujourd\'hui':'dans '+d+' j'}</td></tr>`}).join('')+'</tbody></table></div>':'<p class="empty">Aucune expédition en transit.</p>'}</div>
+      <div class="card"><h2>Clients qui doivent</h2>${debt.length?'<div class="scroll"><table><tbody>'+debt.map(([cl,s])=>`<tr><td>${esc(cl.nom)}<br><span class="sub">${esc(cl.tel)}</span></td><td class="n due">${esc(money(s))}<br><button class="btn sm" data-act="rappel" data-id="${esc(cl.id)}">Rappel</button></td></tr>`).join('')+'</tbody></table></div>':'<p class="empty">Tout est encaissé.</p>'}</div>
+    </div>`}},
+colis:{shell:()=>head('Colis','<button class="btn primary" data-act="new-colis">+ Nouveau colis</button>')+`<div class="tools"><input id="q-colis" type="search" placeholder="Chercher un code de suivi, un client, un expéditeur, un receveur" value="${esc(F.q)}" aria-label="Recherche"><select id="fm-colis" aria-label="Mode"><option value="">Aérien et maritime</option><option value="air"${F.mode==='air'?' selected':''}>Aérien</option><option value="mer"${F.mode==='mer'?' selected':''}>Maritime</option></select><select id="fs-colis" aria-label="Statut"><option value="">Tous les statuts</option>${Object.keys(ST).map(k=>`<option value="${k}"${F.statut===k?' selected':''}>${ST[k][0]}</option>`).join('')}</select><button class="btn" data-act="pl-sel" id="sel-btn">Packing list de la sélection (${SEL.size})</button><button class="btn" data-act="copy" data-c="colis">Copier pour Excel</button></div><div id="body"></div>`,
+  rows(){const q=F.q.toLowerCase();return S.colis.filter(c=>(!F.mode||mode(c)===F.mode)&&(!F.statut||statut(c)===F.statut)&&(!F.exp||c.expeditionId===F.exp)&&(!q||(str(c.code)+' '+cname(c.clientId)+' '+str(c.description)+' '+str(c.expediteur)+' '+str(c.receveur)).toLowerCase().includes(q))).sort((a,b)=>str(b.dateReception).localeCompare(str(a.dateReception))||str(b.code).localeCompare(str(a.code)))},
+  fill(){const rows=this.rows(),e=F.exp&&byId('expeditions',F.exp);
+    $('#body').innerHTML=(e?`<p>Colis de l'expédition <span class="code">${esc(e.ref)}</span> <button class="btn sm" data-act="clear-exp">Voir tous les colis</button></p>`:'')+(rows.length?`<div class="card scroll"><table><thead><tr><th><input type="checkbox" id="sel-all" aria-label="Tout cocher"></th><th>Suivi</th><th>Client</th><th>Contenu</th><th class="n">Quantité</th><th>Statut</th><th class="n">Montant</th><th class="n">Reste</th><th></th></tr></thead><tbody>${rows.map(c=>{const s=statut(c),r=reste(c),ex=c.expeditionId&&byId('expeditions',c.expeditionId);return`<tr><td><input type="checkbox" class="selc" data-id="${esc(c.id)}" aria-label="Sélectionner ${esc(c.code)}"${SEL.has(c.id)?' checked':''}></td><td><span class="code">${esc(c.code)}</span><br>${chip(c)}</td><td>${esc(cname(c.clientId))}<br><span class="sub">${c.expediteur||c.receveur?esc(str(c.expediteur)||'?')+' → '+esc(str(c.receveur)||'?')+'<br>':''}reçu le ${fdate(c.dateReception)}</span></td><td>${esc(c.description)}<br><span class="sub">${esc(num(c.nb)||1)} colis${ex?' · '+esc(ex.ref):''}</span></td><td class="n">${esc(mode(c)==='air'?qty(num(c.poids),'kg'):qty(num(c.volume),'m³'))}</td><td>${pill(s)}</td><td class="n">${esc(money(montant(c)))}</td><td class="n ${r>0.005?'due':'paid'}">${r>0.005?esc(money(r)):'Payé'}</td><td><div class="acts">${r>0.005?`<button class="btn sm" data-act="pay" data-id="${esc(c.id)}">Encaisser</button>`:''}${s==='livre'?`<button class="btn sm" data-act="livre" data-id="${esc(c.id)}">Annuler la livraison</button>`:`<button class="btn sm" data-act="livre" data-id="${esc(c.id)}">Livrer</button>`}<button class="btn sm" data-act="notif-colis" data-id="${esc(c.id)}">Informer</button><button class="btn sm" data-act="docs" data-id="${esc(c.id)}">Documents</button><button class="btn sm" data-act="edit-colis" data-id="${esc(c.id)}">Modifier</button></div></td></tr>`}).join('')}</tbody></table></div>`:`<p class="empty">${S.colis.length?'Aucun colis ne correspond à cette recherche.':'Aucun colis enregistré. Ajoutez le premier avec « Nouveau colis ».'}</p>`)}},
+inventaire:{shell:()=>head('Inventaire')+'<div id="body"></div>',
+  fill(){const nb=a=>sum(a,c=>num(c.nb)||1),d=INV.depart.list(),a=INV.arrivee.list();
+    const sec=k=>{const l=INV[k].list();return`<div class="card" style="margin-bottom:16px"><div class="exp-top" style="margin-bottom:10px"><h2 style="margin:0 auto 0 0">${INV[k].titre}</h2><button class="btn sm primary" data-act="doc-inv" data-id="${k}">Imprimer l'inventaire (PDF)</button></div>${l.length?`<div class="scroll"><table><thead><tr><th>Suivi</th><th>Client</th><th>Contenu</th><th class="n">Nb colis</th><th class="n">Poids</th><th class="n">Volume</th><th>Statut</th><th>Reçu le</th></tr></thead><tbody>${l.map(c=>{const e=c.expeditionId&&byId('expeditions',c.expeditionId),j=days(c.dateReception);return`<tr><td><span class="code">${esc(c.code)}</span><br>${chip(c)}</td><td>${esc(cname(c.clientId))}${c.receveur?`<br><span class="sub">→ ${esc(c.receveur)}</span>`:''}</td><td>${esc(c.description)}${e?`<br><span class="sub">${esc(e.ref)}</span>`:''}</td><td class="n">${nf(num(c.nb)||1,0)}</td><td class="n">${esc(qty(num(c.poids),'kg'))}</td><td class="n">${esc(qty(num(c.volume),'m³'))}</td><td>${pill(statut(c))}</td><td>${fdate(c.dateReception)}${k==='depart'&&j!=null&&j<0?`<br><span class="sub">en stock depuis ${-j} j</span>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Aucun colis en stock ici.</p>'}</div>`};
+    $('#body').innerHTML=`<div class="tiles"><div class="tile"><b>${nf(nb(d),0)}</b><span>colis en stock au départ</span></div><div class="tile"><b>${nf(nb(a),0)}</b><span>colis en stock à l'arrivée</span></div><div class="tile"><b>${esc(qty(sum([...d,...a],c=>num(c.poids)),'kg'))}</b><span>poids total en stock</span></div><div class="tile"><b>${esc(qty(sum([...d,...a],c=>num(c.volume)),'m³'))}</b><span>volume total en stock</span></div></div>`+sec('depart')+sec('arrivee')}},
+expeditions:{shell:()=>head('Expéditions','<button class="btn primary" data-act="new-exp">+ Nouvelle expédition</button>')+'<div id="body"></div>',
+  fill(){const list=[...S.expeditions].sort((a,b)=>EST.findIndex(x=>x[0]===a.statut)-EST.findIndex(x=>x[0]===b.statut)||str(b.dateDepart).localeCompare(str(a.dateDepart)));
+    $('#body').innerHTML=list.length?'<div class="exps">'+list.map(e=>{const cs=S.colis.filter(c=>c.expeditionId===e.id),i=Math.max(0,EST.findIndex(x=>x[0]===e.statut)),nx=NEXT[e.statut],air=mode(e)==='air';
+      return`<div class="card exp ${mode(e)}"><div class="exp-top">${chip(e)}<h3>${esc(e.ref)}</h3><span class="route">${esc(route(e))}</span></div>
+      <div class="meta"><span>${air?'Compagnie':'Armateur'} : <b>${esc(e.transporteur)||'—'}</b></span><span>${air?'LTA':'BL'} : <b class="code">${esc(e.numero)||'—'}</b></span>${air?'':`<span>Conteneur : <b class="code">${esc(e.conteneur)||'—'}</b></span>`}<span>Départ : <b>${fdate(e.dateDepart)}</b></span><span>Arrivée prévue : <b>${fdate(e.dateArrivee)}</b></span></div>
+      <div class="steps">${EST.map((s,k)=>`<div class="step${k<=i?' done':''}${k===i?' now':''}">${s[1]}</div>`).join('')}</div>
+      <div class="exp-foot"><span class="sub">${cs.length} colis · ${esc(air?qty(cs.reduce((s,c)=>s+num(c.poids),0),'kg'):qty(cs.reduce((s,c)=>s+num(c.volume),0),'m³'))} · ${esc(money(cs.reduce((s,c)=>s+montant(c),0)))}</span><button class="btn sm" data-act="see-exp" data-id="${esc(e.id)}">Voir les colis</button><button class="btn sm" data-act="doc-packing" data-id="${esc(e.id)}">Packing list</button><button class="btn sm" data-act="doc-facture-exp" data-id="${esc(e.id)}">Facture commerciale</button><button class="btn sm" data-act="notif-exp" data-id="${esc(e.id)}">Informer les clients</button><button class="btn sm" data-act="edit-exp" data-id="${esc(e.id)}">Modifier</button>${nx?`<button class="btn sm primary" data-act="next-exp" data-id="${esc(e.id)}">${nx[1]}</button>`:''}</div></div>`}).join('')+'</div>':'<p class="empty">Aucune expédition. Créez un vol ou un conteneur, puis affectez-y des colis.</p>'}},
+clients:{shell:()=>head('Clients','<button class="btn primary" data-act="new-client">+ Nouveau client</button>')+'<div id="body"></div>',
+  fill(){const list=[...S.clients].sort((a,b)=>str(a.nom).localeCompare(str(b.nom)));
+    $('#body').innerHTML=list.length?`<div class="card scroll"><table><thead><tr><th>Client</th><th>Téléphone</th><th class="n">Colis</th><th class="n">Facturé</th><th class="n">Payé</th><th class="n">Reste</th><th></th></tr></thead><tbody>${list.map(cl=>{const cs=S.colis.filter(c=>c.clientId===cl.id),t=cs.reduce((s,c)=>s+montant(c),0),p=cs.reduce((s,c)=>s+paye(c),0),r=t-p;return`<tr><td>${esc(cl.nom)}<br><span class="sub">${esc(cl.ville)}</span></td><td>${esc(cl.tel)}${cl.email?`<br><span class="sub">${esc(cl.email)}</span>`:''}</td><td class="n">${cs.length}</td><td class="n">${esc(money(t))}</td><td class="n">${esc(money(p))}</td><td class="n ${r>0.005?'due':''}">${esc(money(r))}</td><td><div class="acts">${r>0.005?`<button class="btn sm primary" data-act="rappel" data-id="${esc(cl.id)}">Rappel de paiement</button>`:''}<button class="btn sm" data-act="see-client" data-id="${esc(cl.id)}">Ses colis</button><button class="btn sm" data-act="edit-client" data-id="${esc(cl.id)}">Modifier</button></div></td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Aucun client. Ils sont créés automatiquement quand vous enregistrez un colis.</p>'}},
+caisse:{shell:()=>head('Caisse','<button class="btn" data-act="rappel">Rappels de paiement</button><button class="btn primary" data-act="new-pay">+ Encaisser un paiement</button>')+'<div id="body"></div>',
+  fill(){const list=[...S.paiements].sort((a,b)=>str(b.date).localeCompare(str(a.date))),tot=list.reduce((s,p)=>p.points?s:s+num(p.montant),0),mo=today().slice(0,7),tm=list.reduce((s,p)=>!p.points&&str(p.date).startsWith(mo)?s+num(p.montant):s,0),due=S.colis.reduce((s,c)=>s+Math.max(0,reste(c)),0);
+    $('#body').innerHTML=`<div class="tiles"><div class="tile"><b>${esc(money(tm))}</b><span>encaissé ce mois-ci</span></div><div class="tile"><b>${esc(money(tot))}</b><span>encaissé au total</span></div><div class="tile${due>0?' alert':''}"><b>${esc(money(due))}</b><span>reste à encaisser</span></div></div>`+(list.length?`<div class="card scroll"><table><thead><tr><th>Date</th><th>Client</th><th>Colis</th><th>Moyen</th><th class="n">Montant</th><th></th></tr></thead><tbody>${list.map(p=>{const c=byId('colis',p.colisId);return`<tr><td>${fdate(p.date)}</td><td>${esc(cname(p.clientId||(c&&c.clientId)))}</td><td class="code">${esc(c?c.code:'—')}</td><td>${esc(p.moyen)}${p.note?`<br><span class="sub">${esc(p.note)}</span>`:''}</td><td class="n">${esc(money(num(p.montant)))}</td><td><div class="acts"><button class="btn sm" data-act="doc-recu" data-id="${esc(p.id)}">Reçu</button><button class="btn sm" data-act="send-recu" data-id="${esc(p.id)}">Envoyer</button><button class="btn sm" data-act="edit-pay" data-id="${esc(p.id)}">Modifier</button></div></td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Aucun paiement enregistré.</p>')}},
+factures:{shell:()=>head('Factures','<button class="btn primary" data-act="new-fac">+ Nouvelle facture commerciale</button>')+'<div id="body"></div>',
+  fill(){const list=[...S.factures].sort((a,b)=>str(b.date).localeCompare(str(a.date))||str(b.numero).localeCompare(str(a.numero)));
+    $('#body').innerHTML=list.length?`<div class="card scroll"><table><thead><tr><th>Numéro</th><th>Date</th><th>Acheteur</th><th>Trajet</th><th class="n">Articles</th><th class="n">Total</th><th></th></tr></thead><tbody>${list.map(f=>`<tr><td><span class="code">${esc(f.numero)}</span><br>${chip(f)}</td><td>${fdate(f.date)}</td><td>${esc(f.acheteur)}<br><span class="sub">${esc(f.acheteurTel)}</span></td><td>${esc(f.depart)||'?'} → ${esc(f.arrivee)||'?'}<br><span class="sub">${esc(f.incoterm)}</span></td><td class="n">${(f.lignes||[]).length}</td><td class="n">${esc(money(totalFac(f)))}</td><td><div class="acts"><button class="btn sm primary" data-act="doc-fac" data-id="${esc(f.id)}">Voir et imprimer</button><button class="btn sm" data-act="edit-fac" data-id="${esc(f.id)}">Modifier</button></div></td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Aucune facture commerciale. Créez la première avec « Nouvelle facture commerciale » : acheteur, articles, prix, incoterm.</p>'}},
+fidelite:{shell:()=>head('Fidélité et promos','<button class="btn primary" data-act="new-promo">+ Nouveau code promo</button>')+'<div id="body"></div>',
+  fill(){const best=bestClients().slice(0,15),cartes=S.clients.filter(c=>c.carte),co=cfg();
+    $('#body').innerHTML=`<div class="tiles"><div class="tile"><b>${cartes.length}</b><span>cartes de fidélité</span></div><div class="tile"><b>${S.promos.filter(q=>promoEtat(q)[0]==='Actif').length}</b><span>codes promo actifs</span></div><div class="tile"><b>${nf(sum(cartes,ptsSolde),0)}</b><span>points à utiliser par les clients</span></div><div class="tile"><b>${esc(money(sum(S.colis,c=>num(c.remise))))}</b><span>remises accordées par code promo</span></div></div>
+    <div class="card" style="margin-bottom:16px"><h2>Meilleurs clients</h2><p class="sub">Classés par sommes payées. 1 point pour ${esc(money(num(co.fidTranche)||10))} payés${num(co.fidValeur)>0?' ; 1 point vaut '+esc(money(num(co.fidValeur))):' ; la valeur d\'un point se règle dans Paramètres'}.</p>${best.length?`<div class="scroll"><table><thead><tr><th>Rang</th><th>Client</th><th class="n">Colis</th><th class="n">Payé</th><th>Carte</th><th class="n">Points</th><th></th></tr></thead><tbody>${best.map((b,i)=>{const cl=b.cl,[k,l]=niveau(cl);return`<tr><td><b>${i+1}</b></td><td>${esc(cl.nom)}<br><span class="sub">${esc(cl.tel)}</span></td><td class="n">${b.nb}</td><td class="n">${esc(money(b.paye))}</td><td>${cl.carte?`<span class="code">${esc(cl.carte)}</span><br><span class="pill ${k==='or'?'s-warn':k==='argent'?'s-info':'s-mute'}">${l}</span>`:'<span class="sub">Pas de carte</span>'}</td><td class="n">${cl.carte?nf(ptsSolde(cl),0):'—'}</td><td><div class="acts">${cl.carte?`<button class="btn sm" data-act="doc-carte" data-id="${esc(cl.id)}">Carte</button><button class="btn sm" data-act="use-pts" data-id="${esc(cl.id)}">Utiliser des points</button>`:`<button class="btn sm primary" data-act="new-carte" data-id="${esc(cl.id)}">Créer la carte</button>`}<button class="btn sm" data-act="promo-client" data-id="${esc(cl.id)}">Code promo</button></div></td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Le classement apparaît dès que des clients ont des colis.</p>'}</div>
+    <div class="card"><h2>Codes promo</h2>${S.promos.length?`<div class="scroll"><table><thead><tr><th>Code</th><th>Remise</th><th>Réservé à</th><th>Valable jusqu'au</th><th class="n">Utilisations</th><th>État</th><th></th></tr></thead><tbody>${[...S.promos].sort((a,b)=>str(a.code).localeCompare(str(b.code))).map(q=>{const e=promoEtat(q);return`<tr><td><span class="code">${esc(q.code)}</span>${q.note?`<br><span class="sub">${esc(q.note)}</span>`:''}</td><td>${esc(promoTxt(q))}</td><td>${q.clientId?esc(cname(q.clientId)):'Tous les clients'}</td><td>${q.expire?fdate(q.expire):'Sans limite'}</td><td class="n">${promoUses(q.code)}${num(q.max)>0?' / '+nf(num(q.max),0):''}</td><td><span class="pill ${e[1]}">${e[0]}</span></td><td><div class="acts"><button class="btn sm" data-act="notif-promo" data-id="${esc(q.id)}">Annoncer</button><button class="btn sm" data-act="edit-promo" data-id="${esc(q.id)}">Modifier</button></div></td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Aucun code promo. Créez-en un pour un bon client avec le bouton « Code promo » de sa ligne.</p>'}</div>`}},
+partenaires:{shell:()=>head('Partenaires','<button class="btn primary" data-act="new-part">+ Nouveau compte partenaire</button>')+'<div id="body"></div>',
+  fill(){const L=S.partenaires.map(pa=>({pa,st:partStats(pa)})).sort((a,b)=>b.st.du-a.st.du);
+    $('#body').innerHTML=`<div class="tiles"><div class="tile"><b>${L.length}</b><span>comptes partenaires</span></div><div class="tile"><b>${sum(L,x=>x.st.rows.length)}</b><span>clients apportés</span></div><div class="tile"><b>${esc(money(sum(L,x=>x.st.verse)))}</b><span>commissions déjà versées</span></div><div class="tile${sum(L,x=>Math.max(0,x.st.du))>0.005?' alert':''}"><b>${esc(money(sum(L,x=>Math.max(0,x.st.du))))}</b><span>commissions à verser</span></div></div>`+(L.length?`<div class="card scroll"><table><thead><tr><th>Partenaire</th><th class="n">Taux</th><th class="n">Clients</th><th class="n">Encaissé</th><th class="n">Commission</th><th class="n">Versé</th><th class="n">À verser</th><th></th></tr></thead><tbody>${L.map(({pa,st})=>`<tr><td>${esc(pa.nom)}<br><span class="code">${esc(pa.code)}</span> <span class="sub">${esc(pa.tel)}</span></td><td class="n">${nf(num(pa.taux))} %</td><td class="n">${st.rows.length}</td><td class="n">${esc(money(st.enc))}</td><td class="n">${esc(money(st.com))}</td><td class="n">${esc(money(st.verse))}</td><td class="n ${st.du>0.005?'due':''}">${esc(money(st.du))}</td><td><div class="acts">${st.du>0.005?`<button class="btn sm primary" data-act="new-vers" data-id="${esc(pa.id)}">Verser</button>`:''}<button class="btn sm" data-act="doc-releve" data-id="${esc(pa.id)}">Relevé</button><button class="btn sm" data-act="notif-part" data-id="${esc(pa.id)}">Informer</button><button class="btn sm" data-act="edit-part" data-id="${esc(pa.id)}">Modifier</button></div></td></tr>`).join('')}</tbody></table></div><p class="sub" style="margin-top:10px">Pour rattacher un client à un partenaire : ouvrez la fiche du client (Clients, Modifier) et choisissez « Apporté par le partenaire ». La commission se calcule sur les sommes réellement encaissées, hors points de fidélité.</p>`:'<p class="empty">Aucun partenaire. Créez un compte pour chaque personne qui vous envoie des clients, avec son taux de commission.</p>')}},
+parametres:{shell(){const c=cfg();return head('Paramètres')+`<form class="card" id="cfg" style="max-width:640px"><h2>Entreprise et tarifs</h2><div class="fgrid">
+  <label class="fld wide" for="c-entreprise"><span>Nom de l'entreprise</span><input id="c-entreprise" value="${esc(c.entreprise)}"></label>
+  <label class="fld wide" for="c-adresse"><span>Adresse (en-tête des factures et packing lists)</span><input id="c-adresse" value="${esc(c.adresse)}"></label>
+  <label class="fld" for="c-telephone"><span>Téléphone</span><input id="c-telephone" value="${esc(c.telephone)}"></label><span></span>
+  <label class="fld" for="c-devise"><span>Devise</span><select id="c-devise">${DEVISES.map(d=>`<option${d===devise()?' selected':''}>${d}</option>`).join('')}</select></label><span></span>
+  <label class="fld" for="c-tarifAir"><span>Tarif aérien par kg</span><input id="c-tarifAir" inputmode="decimal" value="${esc(c.tarifAir||'')}"></label>
+  <label class="fld" for="c-tarifMer"><span>Tarif maritime par m³</span><input id="c-tarifMer" inputmode="decimal" value="${esc(c.tarifMer||'')}"></label></div>
+  <div class="fld wide" style="margin:12px 0"><span>Logo de l'entreprise (affiché sur les étiquettes, reçus, factures et bordereaux)</span><div class="exp-top"><img id="logo-prev" alt="Logo actuel" src="${logoSrc()}" style="max-height:60px;max-width:170px;background:#fff;border-radius:8px;padding:4px;border:1px solid var(--line)"${logoSrc()?'':' hidden'}><input type="file" id="c-logo" accept="image/png,image/jpeg,image/webp" aria-label="Choisir un logo"><button type="button" class="btn sm" data-act="logo-del">Retirer le logo</button></div></div>
+  <div class="flh" style="grid-column:1/-1">Carte de fidélité</div><div class="fgrid">
+  <label class="fld" for="c-fidTranche"><span>1 point pour chaque montant payé de (${devise()})</span><input id="c-fidTranche" inputmode="decimal" value="${esc(c.fidTranche)}"></label>
+  <label class="fld" for="c-fidValeur"><span>Valeur d'un point en remise (${devise()}, 0 : points non utilisables)</span><input id="c-fidValeur" inputmode="decimal" value="${esc(c.fidValeur||'')}"></label>
+  <label class="fld" for="c-fidArgent"><span>Niveau Argent à partir de (points)</span><input id="c-fidArgent" inputmode="numeric" value="${esc(c.fidArgent)}"></label>
+  <label class="fld" for="c-fidOr"><span>Niveau Or à partir de (points)</span><input id="c-fidOr" inputmode="numeric" value="${esc(c.fidOr)}"></label></div>
+  <label class="uchk" for="c-mailAuto" style="margin:4px 0 10px"><input type="checkbox" id="c-mailAuto"${c.mailAuto!==false?' checked':''}> Envoyer automatiquement le reçu par e-mail dès qu'un paiement est enregistré</label>
+  <p class="sub">Ces tarifs sont proposés par défaut pour chaque nouveau colis. Vous pouvez les changer colis par colis.</p>
+  <div class="factions"><button class="btn primary">Enregistrer</button></div></form>`+usersCard()},fill(){nameFill()}}
+};
+let cur='';
+function navSync(name){for(const a of document.querySelectorAll('#nav a')){const k=a.getAttribute('href').slice(1);a.hidden=!allowed(k);a.classList.toggle('on',k===name)}}
+function routeTo(){const h=location.hash.slice(1);let name=V[h]?h:'tableau-de-bord';
+  if(!allowed(name))name=(SECT.find(x=>allowed(x[0]))||[''])[0];
+  navSync(name);
+  if(!name){cur='none';$('#view').innerHTML=head('Accès')+`<p class="empty">${accLoaded?'Votre accès n\'a pas encore été attribué. Demandez au responsable de cocher les rubriques qui vous concernent.':'Chargement…'}</p>`;return}
+  if(name!=='colis')F.exp='';
+  cur=name;$('#view').innerHTML=V[name].shell();V[name].fill()}
+function refresh(){
+  $('#brand-sub').textContent=str(cfg().entreprise)||'Aérien et maritime';
+  const ex=[...COLLS].some(c=>S[c].some(x=>x.exemple));
+  $('#banner').innerHTML=ex&&ME.isOwner?'<div class="banner"><span><b>Données d\'exemple.</b> Les clients, colis et expéditions marqués ici sont fictifs, pour vous montrer le fonctionnement.</span><button class="btn" data-act="del-ex">Supprimer les exemples</button></div>':'';
+  if(!cur||cur==='none'||!allowed(cur)){routeTo();return}
+  navSync(cur);
+  if(cur==='parametres'){const f=document.activeElement;if(!f||!(f.closest('#cfg')||f.closest('#users'))){$('#view').innerHTML=V.parametres.shell();nameFill()}return}
+  V[cur].fill()}
+window.addEventListener('hashchange',routeTo);
+
+/* ---------- Actions ---------- */
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-act]');if(!b)return;const id=b.dataset.id,a=b.dataset.act;
+  if(!ready){toast('Connexion en cours, réessayez dans un instant.');return}
+  if(a==='new-promo')formPromo();else if(a==='edit-promo')formPromo(id);else if(a==='promo-client')formPromo(null,id);else if(a==='notif-promo')notifPromo(id);
+  else if(a==='new-carte')creerCarte(id);else if(a==='doc-carte')docCarte(id);else if(a==='use-pts')formPoints(id);
+  else if(a==='new-part')formPart();else if(a==='edit-part')formPart(id);else if(a==='new-vers')formVers(id);else if(a==='doc-releve')docReleve(id);else if(a==='notif-part')notifPart(id);
+  else if(a==='new-colis')formColis();else if(a==='edit-colis')formColis(id);
+  else if(a==='new-exp')formExp();else if(a==='edit-exp')formExp(id);
+  else if(a==='new-client')formClient();else if(a==='edit-client')formClient(id);
+  else if(a==='new-pay')formPay();else if(a==='edit-pay')formPay(id);else if(a==='pay')formPay(null,id);
+  else if(a==='doc-packing')docPacking(id);else if(a==='pl-sel')docPackingSel();else if(a==='doc-inv')docInventaire(id);else if(a==='doc-facture-exp')docFactureExp(id);else if(a==='docs')openDocs(id);else if(a==='doc-recu')docRecu(id);else if(a==='send-recu'){const pp=byId('paiements',id);if(pp)afterPay(pp,false)}
+  else if(a==='logo-del'){if(await run(()=>store.logo(''),'Logo retiré.')){S.logo={};const pv=$('#logo-prev');if(pv)pv.hidden=true}}
+  else if(a==='new-fac')formFactureCom();else if(a==='edit-fac')formFactureCom(id);else if(a==='doc-fac')docFactureCom(id);else if(a==='rappel')rappel(id);else if(a==='notif-colis')notifColis(id);else if(a==='notif-exp')notifExp(id);
+  else if(a==='livre'){const c=byId('colis',id);if(c)run(()=>store.patch('colis',id,c.livre?{livre:false,dateLivraison:''}:{livre:true,dateLivraison:today()}),c.livre?'Livraison annulée.':'Colis livré.')}
+  else if(a==='next-exp'){const e=byId('expeditions',id),nx=e&&NEXT[e.statut];if(nx){const p={statut:nx[0]};if(nx[0]==='transit'&&!e.dateDepart)p.dateDepart=today();run(()=>store.patch('expeditions',id,p),'Statut mis à jour pour tous les colis de l\'expédition.')}}
+  else if(a==='see-exp'){F.exp=id;F.q='';F.mode='';F.statut='';if(location.hash==='#colis')routeTo();else location.hash='colis'}
+  else if(a==='clear-exp'){F.exp='';V.colis.fill()}
+  else if(a==='see-client'){F.q=cname(id);F.mode='';F.statut='';F.exp='';location.hash='colis'}
+  else if(a==='del-ex'){if(b.dataset.armed){run(async()=>{for(const c of['paiements','colis','expeditions','clients'])for(const x of S[c].filter(x=>x.exemple))await store.del(c,x.id)},'Exemples supprimés.')}else{b.dataset.armed=1;b.textContent='Confirmer la suppression'}}
+  else if(a==='copy'){const rows=[['Suivi','Mode','Client','Contenu','Nombre','Poids kg','Volume m3','Statut','Montant','Payé','Reste','Reçu le'],...V.colis.rows().map(c=>[c.code,MODE[mode(c)],cname(c.clientId),c.description,num(c.nb)||1,num(c.poids),num(c.volume),ST[statut(c)][0],montant(c),paye(c),reste(c),c.dateReception])];
+    try{await navigator.clipboard.writeText(rows.map(r=>r.map(v=>str(v).replace(/[\t\n]/g,' ')).join('\t')).join('\n'));toast('Liste copiée. Collez-la dans Excel.')}catch(e){toast('La copie a été refusée par le navigateur.')}}
+});
+async function setLogo(file){
+  if(!file)return;if(!/^image\/(png|jpeg|webp)$/.test(file.type)){toast('Choisissez une image PNG ou JPEG.');return}
+  try{const bmp=await createImageBitmap(file),k=Math.min(1,360/bmp.width,220/bmp.height),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*k));cv.height=Math.max(1,Math.round(bmp.height*k));
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);let data=cv.toDataURL('image/png');
+    if(data.length>180000){const c2=document.createElement('canvas');c2.width=cv.width;c2.height=cv.height;const x=c2.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c2.width,c2.height);x.drawImage(cv,0,0);data=c2.toDataURL('image/jpeg',.85)}
+    if(await run(()=>store.logo(data),'Logo enregistré.')){S.logo={data};const pv=$('#logo-prev');if(pv){pv.src=data;pv.hidden=false}}
+  }catch(e){toast('Cette image n\'a pas pu être lue. Essayez un fichier PNG ou JPEG.')}}
+document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='c-logo'){setLogo(t.files&&t.files[0])}else if(t.classList&&(t.classList.contains('uacc')||t.classList.contains('ulabel'))){saveAcces(t.closest('.urow'))}else if(t.classList&&t.classList.contains('selc')){if(t.checked)SEL.add(t.dataset.id);else SEL.delete(t.dataset.id);updSel()}else if(t.id==='sel-all'){for(const b of document.querySelectorAll('.selc')){b.checked=t.checked;if(t.checked)SEL.add(b.dataset.id);else SEL.delete(b.dataset.id)}updSel()}});
+document.addEventListener('input',ev=>{const t=ev.target;if(t.id==='q-colis'){F.q=t.value;V.colis.fill()}else if(t.id==='fm-colis'){F.mode=t.value;V.colis.fill()}else if(t.id==='fs-colis'){F.statut=t.value;V.colis.fill()}});
+document.addEventListener('submit',ev=>{if(ev.target.id!=='cfg')return;ev.preventDefault();
+  run(()=>store.config({entreprise:$('#c-entreprise').value.trim(),adresse:$('#c-adresse').value.trim(),telephone:$('#c-telephone').value.trim(),devise:$('#c-devise').value,tarifAir:num($('#c-tarifAir').value),tarifMer:num($('#c-tarifMer').value),mailAuto:$('#c-mailAuto').checked,fidTranche:num($('#c-fidTranche').value)||10,fidValeur:num($('#c-fidValeur').value),fidArgent:num($('#c-fidArgent').value)||100,fidOr:num($('#c-fidOr').value)||300}),'Paramètres enregistrés.')});
+
+/* ---------- Démarrage ---------- */
+routeTo();
+if(window.claude&&window.claude.use)window.claude.use('downloads').then(d=>{dl=d},()=>{});
+(async()=>{const use=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
+  use('mcp').then(x=>{mcp=x});
+  const[d,u]=await Promise.all([use('db'),use('user')]);
+  if(d&&u){USER=u;try{const m=await u.me();ME={id:m.id,isOwner:!!m.isOwner}}catch(e){}}
+  db=d;booted=true;if(db)startCloud();else startLocal()})();
+</script>
+</body>
+</html>
