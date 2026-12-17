@@ -168,16 +168,7 @@ body{background:radial-gradient(1100px 480px at 100% -10%,color-mix(in srgb,var(
 <div id="modal" hidden></div>
 <div id="toast" hidden role="status"></div>
 
-<div id="login" style="position:fixed;inset:0;z-index:50;background:#10272d;display:flex;align-items:center;justify-content:center;padding:16px">
-<form id="login-form" style="background:#fff;color:#14252a;border-radius:10px;padding:24px;width:100%;max-width:360px;display:grid;gap:10px">
-<h2 style="margin:0">Gestion Cargo</h2>
-<label for="l-mail">E-mail</label><input id="l-mail" type="email" autocomplete="username" required style="padding:9px;border:1px solid #bbb;border-radius:6px">
-<label for="l-pass">Mot de passe</label><input id="l-pass" type="password" autocomplete="current-password" required style="padding:9px;border:1px solid #bbb;border-radius:6px">
-<button id="l-btn" style="padding:10px;border:0;border-radius:6px;background:#f0934a;font-weight:700;cursor:pointer">Se connecter</button>
-<button type="button" id="l-reset" style="border:0;background:none;text-decoration:underline;cursor:pointer">Mot de passe oublié</button>
-<p id="l-msg" role="status" style="margin:0;color:#a3241c"></p></form></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
@@ -676,6 +667,7 @@ function notifPart(id){const pa=byId('partenaires',id);if(!pa)return;const st=pa
 /* ---------- Utilisateurs et accès ---------- */
 const userIds=()=>[...new Set([...S.membres.map(m=>m.id),...S.acces.map(a=>a.id)])].filter(i=>i!==ME.id);
 function usersCard(){
+  if(db&&!ME.id)return'';
   if(!db)return'<div class="card" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Disponible une fois connecté à la base.</p></div>';
   const ids=userIds();
   return`<div class="card" id="users" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Pour ajouter une personne : créez son compte dans la console Firebase (Authentication, puis Ajouter un utilisateur). Dès qu'elle se connecte une première fois, elle apparaît ici, sans aucun accès. Cochez ensuite ses rubriques.</p>`+(ids.length?ids.map((id,i)=>{const a=byId('acces',id)||{},sec=Array.isArray(a.sections)?a.sections:[];return`<div class="urow" data-u="${esc(id)}"><div class="uname"><b data-name="${esc(id)}">Utilisateur ${i+1}</b><input class="ulabel" id="ul-${esc(id)}" placeholder="Poste (ex. agent entrepôt, caissier)" value="${esc(a.label)}" aria-label="Poste"></div><div class="uchk">${SECT.map(([k,l])=>`<label><input type="checkbox" class="uacc" id="ua-${esc(id)}-${k}" value="${k}"${sec.includes(k)?' checked':''}> ${l}</label>`).join('')}</div></div>`}).join(''):'<p class="empty">Aucun autre utilisateur pour l\'instant.</p>')+'</div>'}
@@ -812,25 +804,8 @@ document.addEventListener('submit',ev=>{if(ev.target.id!=='cfg')return;ev.preven
 routeTo();
 dl={async save({filename,data}){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:'text/html'})),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
 firebase.initializeApp({apiKey:"AIzaSyCzGxfGvIc5UvOJbnosHZJEK46Cbu1gcuY",authDomain:"gestion-cargo.firebaseapp.com",projectId:"gestion-cargo",storageBucket:"gestion-cargo.firebasestorage.app",messagingSenderId:"375014732752",appId:"1:375014732752:web:1350f26a698c729cecffd5"});
-const auth=firebase.auth(),lmsg=t=>{$('#l-msg').textContent=t};
-USER={async profiles(ids){const o={};for(const id of ids){const m=S.membres.find(x=>x.id===id);if(m&&m.email)o[id]={name:m.email}}return o}};
-$('#login-form').addEventListener('submit',async e=>{e.preventDefault();lmsg('');$('#l-btn').disabled=true;
-  try{await auth.signInWithEmailAndPassword($('#l-mail').value.trim(),$('#l-pass').value)}
-  catch(x){lmsg(x.code==='auth/network-request-failed'?'Pas de connexion internet.':x.code==='auth/too-many-requests'?'Trop d\'essais. Patientez quelques minutes.':'E-mail ou mot de passe incorrect.')}
-  $('#l-btn').disabled=false});
-$('#l-reset').onclick=async()=>{const m=$('#l-mail').value.trim();if(!m){lmsg('Saisissez d\'abord votre e-mail.');return}
-  try{await auth.sendPasswordResetEmail(m);lmsg('Si ce compte existe, un e-mail de réinitialisation a été envoyé.')}catch(x){lmsg('Envoi impossible pour l\'instant.')}};
-let started=false;
-auth.onAuthStateChanged(async u=>{
-  if(!u){if(started)location.reload();return}
-  if(started)return;
-  try{const fs=firebase.firestore(),adm=await fs.doc('admins/'+u.uid).get();
-    ME={id:u.uid,email:u.email,isOwner:adm.exists};db=fs}
-  catch(x){lmsg('Base injoignable ou règles non publiées ('+(x.code||'erreur')+').');return}
-  started=true;$('#login').hidden=true;$('#login').style.display='none';
-  const out=document.createElement('a');out.href='#';out.textContent='Déconnexion';out.id='logout';
-  out.onclick=e=>{e.preventDefault();e.stopPropagation();auth.signOut()};$('#nav').appendChild(out);
-  booted=ME.isOwner;startCloud();routeTo()});
+/* ACCÈS LIBRE, provisoire : aucune connexion demandée. */
+ME={id:null,isOwner:true};db=firebase.firestore();booted=true;startCloud();routeTo();
 </script>
 </body>
 </html>
