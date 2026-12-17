@@ -168,6 +168,17 @@ body{background:radial-gradient(1100px 480px at 100% -10%,color-mix(in srgb,var(
 <div id="modal" hidden></div>
 <div id="toast" hidden role="status"></div>
 
+<div id="login" style="position:fixed;inset:0;z-index:50;background:#10272d;display:flex;align-items:center;justify-content:center;padding:16px">
+<form id="login-form" style="background:#fff;color:#14252a;border-radius:10px;padding:24px;width:100%;max-width:360px;display:grid;gap:10px">
+<h2 style="margin:0">Gestion Cargo</h2>
+<label for="l-mail">E-mail</label><input id="l-mail" type="email" autocomplete="username" required style="padding:9px;border:1px solid #bbb;border-radius:6px">
+<label for="l-pass">Mot de passe</label><input id="l-pass" type="password" autocomplete="current-password" required style="padding:9px;border:1px solid #bbb;border-radius:6px">
+<button id="l-btn" style="padding:10px;border:0;border-radius:6px;background:#f0934a;font-weight:700;cursor:pointer">Se connecter</button>
+<button type="button" id="l-reset" style="border:0;background:none;text-decoration:underline;cursor:pointer">Mot de passe oublié</button>
+<p id="l-msg" role="status" style="margin:0;color:#a3241c"></p></form></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
 const $=(s,r=document)=>r.querySelector(s);
@@ -235,20 +246,37 @@ function setSync(t){$('#sync').textContent=t}
 function startLocal(){
   try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d)for(const k of [...COLLS,'config','logo'])if(d[k])S[k]=d[k]}catch(e){}
   ready=true;setSync('Enregistré sur cet appareil seulement');refresh()}
+let listening=false,imported=false;
 function startCloud(){
+  if(ME.isOwner){listen();return}
+  db.doc('membres/'+ME.id).get().then(s=>{if(!s.exists)return db.doc('membres/'+ME.id).set({depuis:today(),email:ME.email})}).catch(()=>{});
+  db.doc('acces/'+ME.id).onSnapshot(s=>{S.acces=s.exists?[{...s.data(),id:s.id}]:[];accLoaded=true;
+    const ok=s.exists&&(s.data().sections||[]).length>0;
+    if(ok&&!listening)listen();else if(!ok&&listening)location.reload();
+    else{if(!ok)setSync('En attente d\'autorisation');booted=true;ready=true;refresh()}},()=>setSync('Connexion à la base perdue. Rouvrez la page plus tard.'))}
+function importLocal(){
+  if(imported||!ME.isOwner||COLLS.some(c=>S[c].length))return;imported=true;
+  let d=null;try{d=JSON.parse(localStorage.getItem(LS)||'null')}catch(e){}
+  const all=[];if(d)for(const c of COLLS)for(const x of d[c]||[])all.push([c,x]);
+  if(!all.length||!confirm('Cet appareil contient '+all.length+' enregistrements saisis avant la mise en ligne. Les envoyer dans la base partagée ?'))return;
+  run(async()=>{for(let i=0;i<all.length;i+=400){const b=db.batch();for(const[c,x]of all.slice(i,i+400)){const{id,...data}=x;b.set(db.collection(c).doc(id),data)}await b.commit()}
+    if(d.config)await db.doc('config/app').set(d.config);if(d.logo&&d.logo.data)await db.doc('config/logo').set(d.logo)},'Données de cet appareil envoyées.')}
+function listen(){
+  listening=true;
   const fresh={};let timer=setTimeout(()=>{setSync('Données injoignables pour l\'instant, elles peuvent ne pas être à jour')},10000);
-  const check=()=>{if([...COLLS,'config'].every(k=>fresh[k])){clearTimeout(timer);setSync('Synchronisé, partagé avec votre équipe')}};
+  const check=()=>{if([...COLLS,'config'].every(k=>fresh[k])){clearTimeout(timer);setSync('Synchronisé, partagé avec votre équipe');importLocal()}};
   const fail=e=>{clearTimeout(timer);setSync('Connexion à la base perdue. Rouvrez la page plus tard.')};
   for(const c of COLLS)db.collection(c).onSnapshot(s=>{S[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache)fresh[c]=1;ready=true;check();refresh()},fail);
-  db.collection('acces').onSnapshot(s=>{S.acces=s.docs.map(d=>({...d.data(),id:d.id}));accLoaded=true;refresh()},fail);
-  if(ME.isOwner)db.collection('membres').onSnapshot(s=>{S.membres=s.docs.map(d=>({...d.data(),id:d.id}));refresh()},()=>{});
-  else if(ME.id)db.doc('membres/'+ME.id).get().then(s=>{if(!s.exists&&!s.metadata.fromCache)return db.doc('membres/'+ME.id).set({depuis:today()})}).catch(()=>{});
+  if(ME.isOwner){
+    db.collection('acces').onSnapshot(q=>{S.acces=q.docs.map(d=>({...d.data(),id:d.id}));accLoaded=true;refresh()},fail);
+    db.collection('membres').onSnapshot(q=>{S.membres=q.docs.map(d=>({...d.data(),id:d.id}));refresh()},fail);
+  }
   db.doc('config/logo').onSnapshot(s=>{S.logo=s.exists?{...s.data()}:{};refresh()},()=>{});
   db.doc('config/app').onSnapshot(s=>{S.config=s.exists?{...s.data()}:{};if(!s.metadata.fromCache)fresh.config=1;check();refresh()},fail)}
 async function run(fn,okMsg){
   if(!ready){toast('Connexion en cours, réessayez dans un instant.');return false}
   try{await fn();if(okMsg)toast(okMsg);return true}
-  catch(e){const code=e&&e.code;toast(e&&e.msg?e.msg:code==='no_lines'?'Ajoutez au moins un article avec sa désignation.':code==='has_colis'?'Ce client a encore des colis : supprimez-les ou réaffectez-les d\'abord.':code==='invalid_argument'?'Enregistrement refusé : vous n\'avez pas le droit de modifier ces données.':code==='quota_exceeded'?'La base est pleine : supprimez d\'anciens enregistrements.':'Enregistrement impossible pour l\'instant. Réessayez.');return false}}
+  catch(e){const code=e&&e.code;toast(e&&e.msg?e.msg:code==='no_lines'?'Ajoutez au moins un article avec sa désignation.':code==='has_colis'?'Ce client a encore des colis : supprimez-les ou réaffectez-les d\'abord.':code==='invalid_argument'||code==='permission-denied'?'Enregistrement refusé : vous n\'avez pas le droit de modifier ces données.':code==='quota_exceeded'?'La base est pleine : supprimez d\'anciens enregistrements.':'Enregistrement impossible pour l\'instant. Réessayez.');return false}}
 let tt;function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,4200)}
 
 /* ---------- Formulaire générique ---------- */
@@ -421,7 +449,7 @@ function openDoc(title,fname,html,land){const m=$('#modal');
 function makePdf(html,land,scale){const box=document.createElement('div');box.className='paper';box.style.cssText='border:0;padding:0;overflow:visible;width:'+(land?1040:720)+'px';box.innerHTML=html;
   return window.html2pdf().set({margin:10,image:{type:'jpeg',quality:.92},html2canvas:{scale:scale||2,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:land?'landscape':'portrait'},pagebreak:{mode:['css','legacy'],avoid:['tr','.lbl','.sign']}}).from(box).outputPdf('blob')}
 async function printDoc(title,fname,html,land){
-  if(!dl){toast('Impression indisponible dans cette fenêtre. Ouvrez l\'application depuis votre compte Claude, ou utilisez « Copier le texte ».');return}
+  if(!dl){toast('Impression indisponible dans cette fenêtre. Rechargez la page, ou utilisez « Copier le texte ».');return}
   const safe=fname.replace(/[^\w.-]+/g,'-');
   try{
     if(window.html2pdf){toast('Préparation du PDF…');
@@ -476,7 +504,7 @@ function afterPay(p,auto){const R=recuParts(p);if(!R)return;const cl=R.cl,txt=re
   m.innerHTML=`<div class="sheet"><h2>${auto?'Paiement enregistré':'Envoyer le reçu'} · ${esc(R.no)}</h2><div class="nmsg"><div><b>${esc(cl.nom||'Client')}</b> <span class="sub">${esc(cl.tel)}${mail?' · '+esc(mail):''}</span></div><textarea id="n-t0" rows="9" aria-label="Message du reçu">${esc(txt)}</textarea>
     <div class="factions">${tel.length>=8?`<a class="btn primary" id="n-w0" target="_blank" rel="noopener" href="${esc(wa(txt))}">Envoyer sur WhatsApp</a>`:''}<button class="btn" id="m-send"${mail&&mcp?'':' hidden'}>${p.mailLe?'Renvoyer par e-mail':'Envoyer par e-mail'}</button><button class="btn" id="n-copy">Copier le message</button><button class="btn" id="n-pdf">Voir le reçu (PDF)</button></div>
     <p id="m-st" role="status" style="margin:4px 0;font-weight:600"></p>
-    <p class="sub">${tel.length>=8?'WhatsApp : le message est prêt, il reste à appuyer sur « Envoyer » dans WhatsApp. ':'WhatsApp : ajoutez le téléphone du client, avec l\'indicatif du pays. '}L'e-mail part de votre propre adresse Gmail, avec le reçu en PDF.</p></div>
+    <p class="sub">${tel.length>=8?'WhatsApp : le message est prêt, il reste à appuyer sur « Envoyer » dans WhatsApp. ':'WhatsApp : ajoutez le téléphone du client, avec l\'indicatif du pays. '}Pour l'e-mail, téléchargez le reçu en PDF et joignez-le.</p></div>
     <div class="factions"><span class="grow"></span><button class="btn" id="n-close">Fermer</button></div></div>`;m.hidden=false;
   const st=t=>{const el=$('#m-st');if(el)el.textContent=t};
   $('#n-close').onclick=closeForm;$('#n-pdf').onclick=()=>openDoc(R.title,R.fname,R.html);
@@ -494,7 +522,7 @@ function afterPay(p,auto){const R=recuParts(p);if(!R)return;const cl=R.cl,txt=re
   $('#m-send').onclick=send;
   if(p.mailLe)st('E-mail déjà envoyé le '+fdate(p.mailLe)+'.');
   else if(!mail)st('Pas d\'e-mail : ce client n\'a pas d\'adresse e-mail enregistrée.');
-  else if(!mcp)st('E-mail non envoyé : Gmail n\'est pas disponible dans cette fenêtre.');
+  else if(!mcp)st('');
   else if(auto&&cfg().mailAuto!==false)send();
   else st('E-mail prêt pour '+mail+'.')}
 const chipTxt=x=>MODE[mode(x)].toLowerCase();
@@ -648,9 +676,9 @@ function notifPart(id){const pa=byId('partenaires',id);if(!pa)return;const st=pa
 /* ---------- Utilisateurs et accès ---------- */
 const userIds=()=>[...new Set([...S.membres.map(m=>m.id),...S.acces.map(a=>a.id)])].filter(i=>i!==ME.id);
 function usersCard(){
-  if(!db)return'<div class="card" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Disponible quand l\'application est ouverte depuis votre compte Claude.</p></div>';
+  if(!db)return'<div class="card" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Disponible une fois connecté à la base.</p></div>';
   const ids=userIds();
-  return`<div class="card" id="users" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Pour ajouter une personne : partagez l'application avec elle comme Contributeur, depuis le menu de partage de la page. Dès qu'elle l'ouvre une première fois, elle apparaît ici, sans aucun accès. Cochez ensuite les rubriques qui la concernent. Vous seul voyez les Paramètres.</p>`+(ids.length?ids.map((id,i)=>{const a=byId('acces',id)||{},sec=Array.isArray(a.sections)?a.sections:[];return`<div class="urow" data-u="${esc(id)}"><div class="uname"><b data-name="${esc(id)}">Utilisateur ${i+1}</b><input class="ulabel" id="ul-${esc(id)}" placeholder="Poste (ex. agent entrepôt, caissier)" value="${esc(a.label)}" aria-label="Poste"></div><div class="uchk">${SECT.map(([k,l])=>`<label><input type="checkbox" class="uacc" id="ua-${esc(id)}-${k}" value="${k}"${sec.includes(k)?' checked':''}> ${l}</label>`).join('')}</div></div>`}).join(''):'<p class="empty">Aucun autre utilisateur pour l\'instant.</p>')+'</div>'}
+  return`<div class="card" id="users" style="max-width:900px;margin-top:16px"><h2>Utilisateurs et accès</h2><p class="sub">Pour ajouter une personne : créez son compte dans la console Firebase (Authentication, puis Ajouter un utilisateur). Dès qu'elle se connecte une première fois, elle apparaît ici, sans aucun accès. Cochez ensuite ses rubriques.</p>`+(ids.length?ids.map((id,i)=>{const a=byId('acces',id)||{},sec=Array.isArray(a.sections)?a.sections:[];return`<div class="urow" data-u="${esc(id)}"><div class="uname"><b data-name="${esc(id)}">Utilisateur ${i+1}</b><input class="ulabel" id="ul-${esc(id)}" placeholder="Poste (ex. agent entrepôt, caissier)" value="${esc(a.label)}" aria-label="Poste"></div><div class="uchk">${SECT.map(([k,l])=>`<label><input type="checkbox" class="uacc" id="ua-${esc(id)}-${k}" value="${k}"${sec.includes(k)?' checked':''}> ${l}</label>`).join('')}</div></div>`}).join(''):'<p class="empty">Aucun autre utilisateur pour l\'instant.</p>')+'</div>'}
 function nameFill(){const ids=userIds();if(!USER||!ids.length)return;USER.profiles(ids).then(ps=>{for(const el of document.querySelectorAll('[data-name]')){const p=ps[el.dataset.name];if(p&&p.name)el.textContent=p.name}},()=>{})}
 const accQ={};
 function saveAcces(row){const id=row.dataset.u,data={sections:[...row.querySelectorAll('.uacc:checked')].map(x=>x.value),label:row.querySelector('.ulabel').value.trim()};
@@ -729,7 +757,7 @@ parametres:{shell(){const c=cfg();return head('Paramètres')+`<form class="card"
   <div class="factions"><button class="btn primary">Enregistrer</button></div></form>`+usersCard()},fill(){nameFill()}}
 };
 let cur='';
-function navSync(name){for(const a of document.querySelectorAll('#nav a')){const k=a.getAttribute('href').slice(1);a.hidden=!allowed(k);a.classList.toggle('on',k===name)}}
+function navSync(name){for(const a of document.querySelectorAll('#nav a:not(#logout)')){const k=a.getAttribute('href').slice(1);a.hidden=!allowed(k);a.classList.toggle('on',k===name)}}
 function routeTo(){const h=location.hash.slice(1);let name=V[h]?h:'tableau-de-bord';
   if(!allowed(name))name=(SECT.find(x=>allowed(x[0]))||[''])[0];
   navSync(name);
@@ -782,12 +810,27 @@ document.addEventListener('submit',ev=>{if(ev.target.id!=='cfg')return;ev.preven
 
 /* ---------- Démarrage ---------- */
 routeTo();
-if(window.claude&&window.claude.use)window.claude.use('downloads').then(d=>{dl=d},()=>{});
-(async()=>{const use=n=>window.claude&&window.claude.use?window.claude.use(n).catch(()=>null):Promise.resolve(null);
-  use('mcp').then(x=>{mcp=x});
-  const[d,u]=await Promise.all([use('db'),use('user')]);
-  if(d&&u){USER=u;try{const m=await u.me();ME={id:m.id,isOwner:!!m.isOwner}}catch(e){}}
-  db=d;booted=true;if(db)startCloud();else startLocal()})();
+dl={async save({filename,data}){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:'text/html'})),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
+firebase.initializeApp({apiKey:"AIzaSyCzGxfGvIc5UvOJbnosHZJEK46Cbu1gcuY",authDomain:"gestion-cargo.firebaseapp.com",projectId:"gestion-cargo",storageBucket:"gestion-cargo.firebasestorage.app",messagingSenderId:"375014732752",appId:"1:375014732752:web:1350f26a698c729cecffd5"});
+const auth=firebase.auth(),lmsg=t=>{$('#l-msg').textContent=t};
+USER={async profiles(ids){const o={};for(const id of ids){const m=S.membres.find(x=>x.id===id);if(m&&m.email)o[id]={name:m.email}}return o}};
+$('#login-form').addEventListener('submit',async e=>{e.preventDefault();lmsg('');$('#l-btn').disabled=true;
+  try{await auth.signInWithEmailAndPassword($('#l-mail').value.trim(),$('#l-pass').value)}
+  catch(x){lmsg(x.code==='auth/network-request-failed'?'Pas de connexion internet.':x.code==='auth/too-many-requests'?'Trop d\'essais. Patientez quelques minutes.':'E-mail ou mot de passe incorrect.')}
+  $('#l-btn').disabled=false});
+$('#l-reset').onclick=async()=>{const m=$('#l-mail').value.trim();if(!m){lmsg('Saisissez d\'abord votre e-mail.');return}
+  try{await auth.sendPasswordResetEmail(m);lmsg('Si ce compte existe, un e-mail de réinitialisation a été envoyé.')}catch(x){lmsg('Envoi impossible pour l\'instant.')}};
+let started=false;
+auth.onAuthStateChanged(async u=>{
+  if(!u){if(started)location.reload();return}
+  if(started)return;
+  try{const fs=firebase.firestore(),adm=await fs.doc('admins/'+u.uid).get();
+    ME={id:u.uid,email:u.email,isOwner:adm.exists};db=fs}
+  catch(x){lmsg('Base injoignable ou règles non publiées ('+(x.code||'erreur')+').');return}
+  started=true;$('#login').hidden=true;$('#login').style.display='none';
+  const out=document.createElement('a');out.href='#';out.textContent='Déconnexion';out.id='logout';
+  out.onclick=e=>{e.preventDefault();e.stopPropagation();auth.signOut()};$('#nav').appendChild(out);
+  booted=ME.isOwner;startCloud();routeTo()});
 </script>
 </body>
 </html>
